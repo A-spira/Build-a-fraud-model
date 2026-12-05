@@ -32,7 +32,7 @@ import torch
 from pandas.api.types import is_numeric_dtype
 from interpret.glassbox import ExplainableBoostingClassifier
 from sklearn.base import BaseEstimator, ClassifierMixin, clone
-from sklearn.metrics import average_precision_score
+from sklearn.metrics import average_precision_score, roc_auc_score
 from sklearn.pipeline import Pipeline
 from sklearn.utils.metaestimators import available_if
 from sklearn.utils.validation import check_is_fitted
@@ -179,13 +179,21 @@ class EmbeddingMLPClassifier(ClassifierMixin, BaseEstimator):
       réseau varie trop d'une initialisation à l'autre sur 700 fraudes.
     - CPU, un thread (entraînement et inférence, cf. ``torch_single_thread``) :
       deux fits donnent les mêmes scores.
+    - ``record_history`` (extension « Neural Networks ») : si ``True``, remplit
+      ``history_`` avec, pour chaque seed et chaque époque de la phase d'arrêt
+      précoce (celle qui a une validation), la perte d'apprentissage moyenne,
+      la perte de validation, la PR-AUC et la ROC-AUC de validation, la norme
+      des gradients (moyenne et max sur l'époque) et la probabilité moyenne
+      prédite sur la validation. Ce suivi ne fait que LIRE l'état du réseau : il
+      ne consomme aucun tirage aléatoire et ne change aucun calcul. À ``False``
+      (défaut), les scores sont identiques à l'octet près aux résultats v2.
     """
 
     def __init__(self, hidden_layers: Iterable[int] = (128, 64), max_embedding_dim: int = 8,
                  dropout: float = 0.2, learning_rate: float = 1e-3,
                  weight_decay: float = 1e-5, batch_size: int = 256, pos_weight: float = 1.0,
                  max_epochs: int = 200, patience: int = 15, validation_fraction: float = 0.15,
-                 refit_full: bool = True, n_seeds: int = 5,
+                 refit_full: bool = True, n_seeds: int = 5, record_history: bool = False,
                  random_state: int = eda.RANDOM_STATE):
         self.hidden_layers = hidden_layers
         self.max_embedding_dim = max_embedding_dim
@@ -199,6 +207,7 @@ class EmbeddingMLPClassifier(ClassifierMixin, BaseEstimator):
         self.validation_fraction = validation_fraction
         self.refit_full = refit_full
         self.n_seeds = n_seeds
+        self.record_history = record_history
         self.random_state = random_state
 
     # ---- encodage -------------------------------------------------------- #
@@ -214,9 +223,14 @@ class EmbeddingMLPClassifier(ClassifierMixin, BaseEstimator):
 
     # ---- apprentissage --------------------------------------------------- #
     def _train_one(self, seed: int, cat: np.ndarray, num: np.ndarray, y: np.ndarray,
-                   epochs: int, val: tuple[np.ndarray, np.ndarray, np.ndarray] | None
-                   ) -> tuple[Any, int]:
-        """Entraîne un réseau ; avec ``val``, garde la meilleure époque (PR-AUC)."""
+                   epochs: int, val: tuple[np.ndarray, np.ndarray, np.ndarray] | None,
+                   record: bool = False) -> tuple[Any, int, list[dict[str, float]]]:
+        """Entraîne un réseau ; avec ``val``, garde la meilleure époque (PR-AUC).
+
+        Avec ``record`` (et ``val``), renvoie aussi un historique par époque. Le
+        suivi ne fait que lire pertes et gradients : il ne consomme aucun tirage
+        aléatoire, donc le réseau entraîné est identique à ``record=False``.
+        """
         torch.manual_seed(seed)
         net = EmbeddingNet(self.cardinalities_, self.emb_dims_, len(self.num_cols_),
                            self.hidden_layers, self.dropout)
@@ -228,16 +242,26 @@ class EmbeddingMLPClassifier(ClassifierMixin, BaseEstimator):
         target = torch.from_numpy(y.astype(np.float32))
         gen = torch.Generator().manual_seed(seed)
         best_ap, best_epoch, best_state, waited = -np.inf, epochs, None, 0
+        history: list[dict[str, float]] = []
         for epoch in range(1, epochs + 1):
             net.train()
+            batch_losses: list[float] = []
+            grad_norms: list[float] = []
             for idx in torch.randperm(len(target), generator=gen).split(self.batch_size):
                 opt.zero_grad()
                 loss = loss_fn(net(x_cat[idx], x_num[idx]), target[idx])
                 loss.backward()
+                if record:                       # lectures pures, avant le pas d'optim
+                    batch_losses.append(float(loss.item()))
+                    grad_norms.append(self._grad_norm(net))
                 opt.step()
             if val is None:
                 continue
-            ap = average_precision_score(val[2], self._logits(net, val[0], val[1]))
+            val_logits = self._logits(net, val[0], val[1])
+            ap = average_precision_score(val[2], val_logits)
+            if record:
+                history.append(self._epoch_record(seed, epoch, batch_losses, grad_norms,
+                                                   val_logits, val[2], loss_fn, ap))
             if ap > best_ap:
                 best_ap, best_epoch, waited = ap, epoch, 0
                 best_state = {k: v.clone() for k, v in net.state_dict().items()}
@@ -248,7 +272,34 @@ class EmbeddingMLPClassifier(ClassifierMixin, BaseEstimator):
         if best_state is not None:
             net.load_state_dict(best_state)
         net.eval()
-        return net, best_epoch
+        return net, best_epoch, history
+
+    @staticmethod
+    def _grad_norm(net: Any) -> float:
+        """Norme L2 globale des gradients courants (lecture, sans gradient)."""
+        total = 0.0
+        for p in net.parameters():
+            if p.grad is not None:
+                total += float(p.grad.detach().norm().item()) ** 2
+        return float(np.sqrt(total))
+
+    @staticmethod
+    def _epoch_record(seed: int, epoch: int, batch_losses: list[float],
+                      grad_norms: list[float], val_logits: np.ndarray, val_y: np.ndarray,
+                      loss_fn: Any, ap: float) -> dict[str, float]:
+        """Une ligne d'historique : pertes, AUC, gradients, proba moyenne (validation)."""
+        with torch.no_grad():
+            val_loss = float(loss_fn(torch.from_numpy(np.asarray(val_logits, dtype=np.float32)),
+                                     torch.from_numpy(np.asarray(val_y, dtype=np.float32))).item())
+        proba = 1.0 / (1.0 + np.exp(-np.asarray(val_logits, dtype=float)))
+        return {"seed": int(seed), "epoch": int(epoch),
+                "train_loss": float(np.mean(batch_losses)) if batch_losses else float("nan"),
+                "val_loss": val_loss,
+                "val_pr_auc": float(ap),
+                "val_roc_auc": float(roc_auc_score(val_y, val_logits)),
+                "grad_norm_mean": float(np.mean(grad_norms)) if grad_norms else float("nan"),
+                "grad_norm_max": float(np.max(grad_norms)) if grad_norms else float("nan"),
+                "val_mean_proba": float(proba.mean())}
 
     @staticmethod
     def _logits(net: Any, cat: np.ndarray, num: np.ndarray) -> np.ndarray:
@@ -282,15 +333,17 @@ class EmbeddingMLPClassifier(ClassifierMixin, BaseEstimator):
         assert val[2].sum() > 0, "aucune fraude dans la partie validation"
 
         with torch_single_thread():
-            self.nets_, self.best_epochs_ = [], []
+            self.nets_, self.best_epochs_, self.history_ = [], [], []
             for i in range(self.n_seeds):
                 seed = self.random_state + i
-                net, epoch = self._train_one(seed, cat_all[fit_part], num_all[fit_part],
-                                             y[fit_part], self.max_epochs, val)
-                if self.refit_full:
-                    net, _ = self._train_one(seed, cat_all, num_all, y, epoch, None)
+                net, epoch, hist = self._train_one(seed, cat_all[fit_part], num_all[fit_part],
+                                                   y[fit_part], self.max_epochs, val,
+                                                   record=self.record_history)
+                if self.refit_full:              # refit sur tout le train : pas de validation
+                    net, _, _ = self._train_one(seed, cat_all, num_all, y, epoch, None)
                 self.nets_.append(net)
                 self.best_epochs_.append(epoch)
+                self.history_.extend(hist)
         return self
 
     def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
