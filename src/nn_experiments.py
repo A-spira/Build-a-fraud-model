@@ -8,9 +8,11 @@ instrumentée époque par époque.
 Protocole d'évaluation (corrigé) : chaque bras de E0 à E3 est évalué sur
 ``SEEDS`` runs INDÉPENDANTS (un réseau par run, ``n_seeds=1``) ; on rapporte la
 moyenne ± l'écart-type entre seeds. Un écart entre deux bras n'est un « effet »
-que s'il dépasse l'écart-type entre seeds, sinon il est « non distinguable du
-bruit ». E4 compare « 1 réseau » (distribution sur les seeds) à « la moyenne de
-5 réseaux » (un run, ``n_seeds=5``).
+que si ``|Δ|`` dépasse 2 erreurs-types de la différence de deux moyennes
+``ES = sqrt(σa²/na + σb²/nb)``, sinon il est « non distinguable du bruit » ; le
+rapport affiche le nombre d'écarts-types. E4 compare « 1 réseau » (distribution
+sur les seeds) à « la moyenne de 5 réseaux » (un run, ``n_seeds=5``) : c'est une
+valeur unique face à une dispersion, donc SANS verdict de bruit.
 
 Garde-fous (RÈGLES de l'extension) :
 - 1996 n'est JAMAIS utilisé : toutes les expériences tournent sur le split
@@ -22,13 +24,14 @@ Garde-fous (RÈGLES de l'extension) :
 - Déterminisme : seeds fixées, CPU, un seul thread torch.
 - Chaque chiffre des rapports vient d'un CSV de ``reports/nn/results``, jamais
   recopié à la main. ``experiments_results.md`` est RÉGÉNÉRÉ ; Observation /
-  Résultat / Lecture sont remplis depuis les CSV, Hypothèse / Action /
-  Conclusion restent « À RÉDIGER » (travail du coéquipier).
+  Résultat / Lecture sont remplis depuis les CSV ; Hypothèse / Action /
+  Conclusion renvoient aux sections de ``reports/nn/diary.md`` (le journal).
 
 Usage :
     python src/nn_experiments.py --exp E0        # une expérience
     python src/nn_experiments.py --exp all       # E0..E4 + confirmation finale
     python src/nn_experiments.py --exp all --smoke   # version rapide (CI)
+    python src/nn_experiments.py --exp regen     # figures E2/E3 + rapport depuis les CSV (sans réentraîner)
 """
 from __future__ import annotations
 
@@ -44,6 +47,7 @@ import matplotlib
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.lines import Line2D  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import torch  # noqa: E402
@@ -76,7 +80,13 @@ REPORT_PATH = PROJECT_ROOT / "reports" / "nn" / "experiments_results.md"
 HISTORY_COLS = ["seed", "epoch", "train_loss", "val_loss", "val_pr_auc", "val_roc_auc",
                 "grad_norm_mean", "grad_norm_max", "val_mean_proba"]
 
-TODO = "À RÉDIGER (bloc 5 — journal)"
+def _diary_ref(exp: str) -> str:
+    """Renvoi vers la section correspondante du journal (reports/nn/diary.md).
+
+    Les champs Hypothèse / Action / Conclusion sont rédigés dans le journal ;
+    le générateur ne les écrit donc plus « à rédiger » mais pointe vers lui.
+    """
+    return f"rédigée dans le journal, [`diary.md`](diary.md), section {exp}."
 
 
 # --------------------------------------------------------------------------- #
@@ -477,8 +487,90 @@ def run_experiment(exp: str, cfg: dict[str, Any], frames: tuple, smoke: bool,
     return summary_df
 
 
+def _retained_epoch_by_seed(exp: str, history: pd.DataFrame) -> dict[tuple, int]:
+    """Époque retenue par (variant, seed), avec la MÊME règle qu'à l'entraînement :
+    argmax de la PR-AUC de validation (ou min de la loss si ``es_metric == 'loss'``)
+    après la chauffe ``min_epochs`` ; dernière époque si 100 fixes (sans arrêt).
+    Reproduit ``best_epoch_mean`` des CSV de synthèse (contrôlé par un test)."""
+    s = pd.read_csv(RESULTS_DIR / f"{exp}_summary.csv").set_index("variant")
+    kept: dict[tuple, int] = {}
+    for (variant, seed), g in history.groupby(["variant", "seed"], sort=False):
+        g = g.sort_values("epoch")
+        if float(s.loc[variant, "best_epoch_mean"]) == 100.0:   # 100 époques fixes
+            kept[(variant, seed)] = int(g["epoch"].max())
+            continue
+        gg = g[g["epoch"] >= int(s.loc[variant, "min_epochs"])]
+        idx = (gg["val_loss"].idxmin() if str(s.loc[variant, "es_metric"]) == "loss"
+               else gg["val_pr_auc"].idxmax())
+        kept[(variant, seed)] = int(gg.loc[idx, "epoch"])
+    return kept
+
+
+def _plot_experiment_runs(exp: str, history: pd.DataFrame) -> None:
+    """E2/E3 — PR-AUC de validation par run, SANS biais de survie (fidèle au
+    notebook 05, section 3). Un sous-graphe par bras : une ligne fine par seed,
+    un point à l'époque retenue, et la moyenne des 5 runs où chaque run arrêté
+    tôt GARDE sa valeur à l'époque retenue jusqu'à la fin (report de la dernière
+    valeur, poids restaurés). La moyenne « des runs encore en cours » (le biais
+    de survie de l'ancienne figure) est tracée en tirets pour comparaison, et la
+    PR-AUC 1995 du tableau en pointillés."""
+    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+    s = pd.read_csv(RESULTS_DIR / f"{exp}_summary.csv").set_index("variant")
+    variants = list(dict.fromkeys(history["variant"]))
+    kept = _retained_epoch_by_seed(exp, history)
+    epochs = range(1, int(history["epoch"].max()) + 1)
+    ncols = 3
+    nrows = int(np.ceil(len(variants) / ncols))
+    fig, axes = plt.subplots(nrows, ncols, figsize=(4.3 * ncols, 3.2 * nrows),
+                             sharex=True, sharey=True, squeeze=False)
+    for ax, v in zip(axes.flat, variants):
+        hv = history[history["variant"] == v]
+        carried = []
+        for seed, g in hv.groupby("seed"):
+            g = g.sort_values("epoch")
+            ax.plot(g["epoch"], g["val_pr_auc"], color="#999999", lw=0.7, alpha=0.55)
+            ke = kept[(v, seed)]
+            kv = float(g.loc[g["epoch"] == ke, "val_pr_auc"].iloc[0])
+            ax.plot(ke, kv, "o", ms=5, color="#191919", mec="white", mew=1.2, zorder=4)
+            serie = g.set_index("epoch")["val_pr_auc"].reindex(epochs)
+            carried.append(serie.fillna(kv))              # report après l'arrêt
+        mean_cf = pd.concat(carried, axis=1).mean(axis=1)
+        survivors = hv.groupby("epoch")["val_pr_auc"].mean()
+        ax.plot(survivors.index, survivors, color="#f47230", lw=1.3, ls="--")
+        ax.plot(mean_cf.index, mean_cf, color="#257de0", lw=2.2, zorder=3)
+        ax.axhline(float(s.loc[v, "test_pr_auc_mean"]), color="#191919", lw=1.0, ls=":")
+        ax.set_title(v, fontsize=9)
+    for ax in axes.flat[len(variants):]:
+        ax.set_visible(False)
+    for ax in axes[-1]:
+        ax.set_xlabel("époque")
+    for ax in axes[:, 0]:
+        ax.set_ylabel("PR-AUC (val)")
+    handles = [
+        Line2D([], [], color="#999999", lw=0.7, label="un run (seed)"),
+        Line2D([], [], color="#191919", marker="o", ls="", mec="white",
+               label="époque retenue (poids restaurés)"),
+        Line2D([], [], color="#257de0", lw=2.2, label="moyenne des 5 runs, avec report"),
+        Line2D([], [], color="#f47230", lw=1.3, ls="--",
+               label="moyenne des runs encore en cours (biais de survie)"),
+        Line2D([], [], color="#191919", lw=1.0, ls=":", label="PR-AUC 1995 (tableau)"),
+    ]
+    fig.suptitle(f"{exp} — PR-AUC de validation par run, redessinée depuis "
+                 f"{exp}_history.csv (sans biais de survie)", fontsize=10)
+    fig.legend(handles=handles, loc="lower center", ncol=3, frameon=False, fontsize=7.5)
+    fig.tight_layout(rect=(0, 0.09, 1, 0.96))
+    fig.savefig(FIGURES_DIR / f"{exp}.png", dpi=130)
+    plt.close(fig)
+
+
 def plot_experiment(exp: str, history: pd.DataFrame) -> None:
-    """Courbes d'apprentissage (moyenne sur les seeds) : perte et PR-AUC de validation."""
+    """Courbes d'apprentissage (moyenne sur les seeds) : perte et PR-AUC de validation.
+
+    Pour E2 et E3 (bras à arrêt précoce), on redessine sans biais de survie :
+    cf. ``_plot_experiment_runs``."""
+    if exp in ("E2", "E3"):
+        _plot_experiment_runs(exp, history)
+        return
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
     variants = list(dict.fromkeys(history["variant"]))
     fig, (ax_loss, ax_ap) = plt.subplots(1, 2, figsize=(11, 4.2))
@@ -648,30 +740,43 @@ def _result_table(df: pd.DataFrame) -> str:
 
 
 # Bras de référence du verdict, par expérience (comparaison à correctif égal pour E3).
-VERDICT_REFERENCE = {"E1": "pos_weight=1", "E2": "starter", "E3": "onehot_min10",
-                     "E4": "1_reseau"}
+# E4 est absent : une valeur unique (moyenne de 5 réseaux) ne se compare pas à une
+# dispersion, donc pas de verdict de bruit.
+VERDICT_REFERENCE = {"E1": "pos_weight=1", "E2": "starter", "E3": "onehot_min10"}
+
+
+def _diff_se(row: pd.Series, ref: pd.Series) -> float:
+    """Erreur-type de la différence de deux moyennes indépendantes :
+    ``ES = sqrt(σa²/na + σb²/nb)``, lue des colonnes ``test_pr_auc_std`` / ``n_runs``."""
+    def var(r: pd.Series) -> float:
+        std = float(r["test_pr_auc_std"])
+        return 0.0 if math.isnan(std) else std ** 2 / float(r["n_runs"])
+    return math.sqrt(var(row) + var(ref))
 
 
 def _noise_verdict(exp: str, df: pd.DataFrame) -> str:
-    """Compare chaque bras à la référence de l'expérience : effet (> σ entre seeds) ou bruit."""
-    if len(df) < 2:
+    """Compare chaque bras à la référence de l'expérience. Un écart n'est un *effet*
+    que si ``|Δ|`` dépasse 2 erreurs-types de la différence ``ES`` ; on affiche le
+    nombre d'ET. Pas de verdict pour E4 (valeur unique face à une dispersion)."""
+    if exp == "E4" or exp not in VERDICT_REFERENCE or len(df) < 2:
         return ""
-    ref_variant = VERDICT_REFERENCE.get(exp, df.iloc[0]["variant"])
+    ref_variant = VERDICT_REFERENCE[exp]
     ref_rows = df[df["variant"] == ref_variant]
     ref = ref_rows.iloc[0] if not ref_rows.empty else df.iloc[0]
     ref_mean, ref_std = ref["test_pr_auc_mean"], ref["test_pr_auc_std"]
     out = [f"**Lecture (auto).** Référence : *{ref['variant']}* "
-           f"(PR-AUC {_pm(ref_mean, ref_std)}). Un écart n'est un *effet* que s'il "
-           f"dépasse l'écart-type entre seeds."]
+           f"(PR-AUC {_pm(ref_mean, ref_std)}). Erreur-type de la différence de deux "
+           f"moyennes : `ES = sqrt(σa²/na + σb²/nb)`. On parle d'*effet* si "
+           f"|Δ| ≥ 2 ET, sinon l'écart est *non distinguable du bruit*."]
     for _, r in df.iterrows():
         if r["variant"] == ref["variant"]:
             continue
         diff = r["test_pr_auc_mean"] - ref_mean
-        thr = ref_std if not math.isnan(ref_std) else r["test_pr_auc_std"]
-        thr = 0.0 if math.isnan(thr) else thr
-        verdict = "effet" if abs(diff) > thr else "non distinguable du bruit"
+        se = _diff_se(r, ref)
+        n_se = abs(diff) / se if se > 0 else float("inf")
+        verdict = "effet" if abs(diff) >= 2 * se else "non distinguable du bruit"
         out.append(f"- *{r['variant']}* : Δ PR-AUC = {diff:+.4f} "
-                   f"(seuil bruit ±{thr:.4f}) → **{verdict}**.")
+                   f"(ES {se:.4f}, soit {n_se:.1f} ET) → **{verdict}**.")
     return "\n".join(out)
 
 
@@ -717,11 +822,13 @@ def generate_report(experiments: list[str]) -> None:
         "expérience (split pseudo 1994→1995 ; confirmation finale en CV ancrée ≤ 1995).\n",
         "> Protocole : chaque bras de E0 à E3 est évalué sur **5 runs indépendants** "
         "(seeds 0–4, un réseau par run), rapporté en **moyenne ± écart-type**. Un écart "
-        "entre deux bras n'est un **effet** que s'il dépasse l'écart-type entre seeds, "
-        "sinon il est **non distinguable du bruit**. E4 compare la distribution d'un "
-        "réseau à la moyenne de 5 réseaux.\n",
-        "> Champs **Hypothèse / Action / Conclusion** : à rédiger dans le journal "
-        "(bloc 5). **Observation / Résultat / Lecture** : remplis automatiquement. "
+        "entre deux bras n'est un **effet** que si **|Δ| ≥ 2 erreurs-types** de la "
+        "différence `ES = sqrt(σa²/na + σb²/nb)` ; sinon il est **non distinguable du "
+        "bruit**. E4 compare la distribution d'un réseau à la moyenne de 5 réseaux "
+        "(valeur unique, donc sans verdict de bruit).\n",
+        "> Champs **Hypothèse / Action / Conclusion** : rédigés dans le journal "
+        "[`diary.md`](diary.md), qui ajoute le critère de bruit `ES = sqrt(σa²/5 + σb²/5)`. "
+        "**Observation / Résultat / Lecture** : remplis automatiquement. "
         "Métrique principale : PR-AUC sur 1995. Figures : `reports/nn/figures/`.\n",
     ]
     for exp in experiments:
@@ -741,15 +848,15 @@ def generate_report(experiments: list[str]) -> None:
             parts.append("Histogramme des scores : `figures/E1_scores.png`.\n")
             parts.append("![E1 scores](figures/E1_scores.png)\n")
         parts += [
-            f"**Hypothèse.** {TODO}\n",
-            f"**Action.** {TODO}\n",
+            f"**Hypothèse.** {_diary_ref(exp)}\n",
+            f"**Action.** {_diary_ref(exp)}\n",
             f"**Résultat** (source : `reports/nn/results/{exp}_summary.csv`)\n",
             _result_table(df),
             "",
             _noise_verdict(exp, df),
             f"\nMeilleur bras sur 1995 : **{best['variant']}** "
             f"(PR-AUC = {best['test_pr_auc_mean']:.4f}).\n",
-            f"**Conclusion.** {TODO}\n",
+            f"**Conclusion.** {_diary_ref(exp)}\n",
         ]
         if exp == "E3":
             emb = df[df["variant"] == "embeddings_naif"]
@@ -810,7 +917,7 @@ ALL_EXPERIMENTS = ["E0", "E1", "E2", "E3", "E4"]
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Extension NN — expériences contrôlées.")
-    parser.add_argument("--exp", default="all", help="E0|E1|E2|E3|E4|final|all")
+    parser.add_argument("--exp", default="all", help="E0|E1|E2|E3|E4|final|all|regen")
     parser.add_argument("--smoke", action="store_true", help="version rapide (CI)")
     parser.add_argument("--no-final", action="store_true",
                         help="avec --exp all, ne pas lancer la confirmation finale")
@@ -819,6 +926,16 @@ def main() -> None:
     np.random.seed(eda.RANDOM_STATE)
     torch.manual_seed(eda.RANDOM_STATE)
     cfg = F.load_config(CONFIG_PATH)
+
+    if args.exp == "regen":
+        # Régénère les figures E2/E3 (biais de survie corrigé) et le rapport
+        # À PARTIR DES CSV existants, sans réentraîner aucun réseau.
+        for exp in ("E2", "E3"):
+            hist_path = RESULTS_DIR / f"{exp}_history.csv"
+            if hist_path.exists():
+                plot_experiment(exp, pd.read_csv(hist_path))
+        generate_report(ALL_EXPERIMENTS)
+        return
 
     if args.exp == "final":
         run_final_confirmation(cfg, args.smoke)
