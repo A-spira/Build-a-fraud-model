@@ -4,7 +4,7 @@
 
 > Protocole : chaque bras de E0 à E3 est évalué sur **5 runs indépendants** (seeds 0–4, un réseau par run), rapporté en **moyenne ± écart-type**. Un écart entre deux bras n'est un **effet** que s'il dépasse l'écart-type entre seeds, sinon il est **non distinguable du bruit**. E4 compare la distribution d'un réseau à la moyenne de 5 réseaux.
 
-> Champs **Hypothèse / Action / Conclusion** : à rédiger dans le journal (bloc 5). **Observation / Résultat / Lecture** : remplis automatiquement. Métrique principale : PR-AUC sur 1995. Figures : `reports/nn/figures/`.
+> Champs **Hypothèse / Action / Conclusion** : rédigés dans le journal [`diary.md`](diary.md), qui ajoute le critère de bruit `ES = sqrt(σa²/5 + σb²/5)`. **Observation / Résultat / Lecture** : remplis automatiquement. Métrique principale : PR-AUC sur 1995. Figures : `reports/nn/figures/`.
 
 
 ## E0 — MLP de départ (mise en évidence du surapprentissage)
@@ -20,9 +20,9 @@
 - la loss d'apprentissage continue de baisser tandis que la loss de validation REMONTE de **+0.0970** depuis son creux ;
 - écart train/validation à l'époque 100 : **+0.2939**.
 
-**Hypothèse.** À RÉDIGER (bloc 5 — journal)
+**Hypothèse.** rédigée dans le journal, [`diary.md`](diary.md), section E0.
 
-**Action.** À RÉDIGER (bloc 5 — journal)
+**Action.** rédigée dans le journal, [`diary.md`](diary.md), section E0.
 
 **Résultat** (source : `reports/nn/results/E0_summary.csv`)
 
@@ -34,7 +34,7 @@
 
 Meilleur bras sur 1995 : **starter** (PR-AUC = 0.1274).
 
-**Conclusion.** À RÉDIGER (bloc 5 — journal)
+**Conclusion.** rédigée dans le journal, [`diary.md`](diary.md), section E0.
 
 
 ## E1 — Déséquilibre des classes (pos_weight)
@@ -47,9 +47,9 @@ Histogramme des scores : `figures/E1_scores.png`.
 
 ![E1 scores](figures/E1_scores.png)
 
-**Hypothèse.** À RÉDIGER (bloc 5 — journal)
+**Hypothèse.** rédigée dans le journal, [`diary.md`](diary.md), section E1.
 
-**Action.** À RÉDIGER (bloc 5 — journal)
+**Action.** rédigée dans le journal, [`diary.md`](diary.md), section E1.
 
 **Résultat** (source : `reports/nn/results/E1_summary.csv`)
 
@@ -65,7 +65,7 @@ Histogramme des scores : `figures/E1_scores.png`.
 
 Meilleur bras sur 1995 : **pos_weight=1** (PR-AUC = 0.1274).
 
-**Conclusion.** À RÉDIGER (bloc 5 — journal)
+**Conclusion.** rédigée dans le journal, [`diary.md`](diary.md), section E1.
 
 
 ## E2 — Régularisation (arrêt précoce, dropout, weight decay)
@@ -74,9 +74,9 @@ Meilleur bras sur 1995 : **pos_weight=1** (PR-AUC = 0.1274).
 
 **Observation.** On part du MLP de départ et on ajoute une régularisation à la fois : arrêt précoce, puis dropout 0.3, puis weight_decay 1e-4.
 
-**Hypothèse.** À RÉDIGER (bloc 5 — journal)
+**Hypothèse.** rédigée dans le journal, [`diary.md`](diary.md), section E2.
 
-**Action.** À RÉDIGER (bloc 5 — journal)
+**Action.** rédigée dans le journal, [`diary.md`](diary.md), section E2.
 
 **Résultat** (source : `reports/nn/results/E2_summary.csv`)
 
@@ -94,7 +94,7 @@ Meilleur bras sur 1995 : **pos_weight=1** (PR-AUC = 0.1274).
 
 Meilleur bras sur 1995 : **starter** (PR-AUC = 0.1274).
 
-**Conclusion.** À RÉDIGER (bloc 5 — journal)
+**Conclusion.** rédigée dans le journal, [`diary.md`](diary.md), section E2.
 
 
 ## E3 — Catégories : one-hot vs embeddings NAÏF vs embeddings CORRIGÉ
@@ -103,9 +103,9 @@ Meilleur bras sur 1995 : **starter** (PR-AUC = 0.1274).
 
 **Observation.** Problème détecté sur le réseau à embeddings NAÏF (arrêt précoce sur la PR-AUC de validation) ; deux correctifs testés : 10 époques de chauffe avant arrêt, et arrêt précoce sur la loss de validation.
 
-**Hypothèse.** À RÉDIGER (bloc 5 — journal)
+**Hypothèse.** rédigée dans le journal, [`diary.md`](diary.md), section E3.
 
-**Action.** À RÉDIGER (bloc 5 — journal)
+**Action.** rédigée dans le journal, [`diary.md`](diary.md), section E3.
 
 **Résultat** (source : `reports/nn/results/E3_summary.csv`)
 
@@ -127,7 +127,7 @@ Meilleur bras sur 1995 : **starter** (PR-AUC = 0.1274).
 
 Meilleur bras sur 1995 : **embeddings_min10** (PR-AUC = 0.1366).
 
-**Conclusion.** À RÉDIGER (bloc 5 — journal)
+**Conclusion.** rédigée dans le journal, [`diary.md`](diary.md), section E3.
 
 
 **Vérification de l'effondrement (embeddings naïf).** Sur le TRAIN : PR-AUC 0.4017, ROC-AUC 0.8110 ; sur 1995 : PR-AUC 0.1192, ROC-AUC 0.6827. Des performances faibles AUSSI sur le train (et non une ROC élevée au train mais basse en test) confirment un défaut d'apprentissage (arrêt sur un pic de bruit précoce), pas une inversion de labels ou de colonnes.
@@ -139,9 +139,9 @@ Meilleur bras sur 1995 : **embeddings_min10** (PR-AUC = 0.1366).
 
 **Observation.** Même configuration régularisée ; on compare la distribution d'un seul réseau (5 seeds) à la moyenne de 5 réseaux (un run).
 
-**Hypothèse.** À RÉDIGER (bloc 5 — journal)
+**Hypothèse.** rédigée dans le journal, [`diary.md`](diary.md), section E4.
 
-**Action.** À RÉDIGER (bloc 5 — journal)
+**Action.** rédigée dans le journal, [`diary.md`](diary.md), section E4.
 
 **Résultat** (source : `reports/nn/results/E4_summary.csv`)
 
@@ -155,7 +155,7 @@ Meilleur bras sur 1995 : **embeddings_min10** (PR-AUC = 0.1366).
 
 Meilleur bras sur 1995 : **moyenne_5_reseaux** (PR-AUC = 0.1278).
 
-**Conclusion.** À RÉDIGER (bloc 5 — journal)
+**Conclusion.** rédigée dans le journal, [`diary.md`](diary.md), section E4.
 
 
 ## Confirmation finale — config retenue (v2) en CV ancrée (≤ 1995)
