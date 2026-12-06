@@ -42,8 +42,9 @@ plafonne au lieu de s'effondrer : le réseau devient sur-confiant (calibration)
 plus qu'il ne classe mal.
 
 **4. Pourquoi ne pas pondérer les fraudes (pos_weight) ?**
-E1 : pondérer ne change pas l'ordre des sinistres (PR-AUC 0,127 → 0,120,
-au mieux neutre) mais décale les probabilités : la probabilité moyenne passe à
+E1 : pondérer ne change presque pas l'ordre des sinistres (PR-AUC 0,127 →
+0,120 avec neg/pos, soit −0,0077 à 2,5 erreurs-types : un effet faible) mais
+décale les probabilités : la probabilité moyenne passe à
 0,142 pour une prévalence d'environ 0,058, et le Brier double presque. Pour
 trier, pos_weight = 1 suffit ; pour des probabilités, il faut recalibrer.
 
@@ -81,10 +82,13 @@ de la RF, et il est opaque : note d'interprétabilité minimale dans la matrice
 de décision, où il arrive 2e derrière la règle métier. Il reste le
 **challenger** du bloc 4.
 
-**10. Pourquoi ne pas appliquer la chauffe au MLP v2 et le réévaluer ?**
-Le protocole v2 est gelé et 1996 a déjà été lu. Changer le réseau maintenant
-reviendrait à le sélectionner sur le holdout. De plus, la chauffe a été
-choisie sur 1995, donc ses chiffres sont légèrement optimistes. C'est une
-piste pour une v3 avec un nouveau holdout. En attendant, la moyenne de
-5 réseaux du MLP v2 amortit déjà le risque (E4 : 0,128 malgré deux membres
-effondrés).
+**10. Pourquoi le modèle final utilise pos_weight ≈ 15 alors que E1 conclut 1 ?**
+Les expériences sont un **diagnostic** fait après le gel du protocole v2 et la
+lecture de 1996. Changer le modèle maintenant serait une re-sélection a
+posteriori sur le holdout. L'effet sur le classement est faible (−0,0077 à
+2,5 erreurs-types en E1) : c'est surtout la calibration qui souffre. Or le
+bloc 4 recalibre les probabilités (isotonique) du modèle déployé avant de
+fixer le seuil, et ferait de même pour le réseau s'il était choisi.
+pos_weight = 1 et la chauffe `min_epochs = 10` sont des pistes pour une v3,
+avec un nouveau holdout. En attendant, la moyenne de 5 réseaux du MLP v2
+amortit le risque d'arrêt précoce (E4 : 0,128 malgré deux membres effondrés).
