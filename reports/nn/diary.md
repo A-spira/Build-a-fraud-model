@@ -41,9 +41,12 @@
 `E0_history.csv`). La loss d'apprentissage descend continûment, de 0,5536 à
 l'époque 1 à 0,0912 à l'époque 100. Sur la courbe moyenne, la loss de
 validation atteint son creux à l'époque 25 (0,2892), puis remonte jusqu'à
-0,3851 à l'époque 100. En moyenne des minima par seed, le creux est à
-l'époque 21 et la remontée vaut +0,0970 (époques des minima par seed : 3, 22,
-28, 28, 25). L'écart train/validation à l'époque 100 vaut +0,2939.
+0,3851 à l'époque 100. Le rapport auto-généré annonce, lui, un creux à
+l'« époque 21 » : c'est la **moyenne des minima par seed** (époques 3, 22,
+28, 28 et 25), et la remontée y vaut +0,0970. Les deux chiffres sont exacts
+mais ne mesurent pas la même chose : 25 est le minimum de la courbe moyenne,
+21 la moyenne des minima individuels. L'écart train/validation à l'époque 100
+vaut +0,2939.
 
 **Hypothèse.** Sans régularisation, et avec peu de fraudes (l'année 1994
 seule, soit une partie des 710 fraudes de 1994-95), le réseau finit par **mémoriser** le train. Mon pronostic : la loss de validation
@@ -63,7 +66,8 @@ l'époque 100, alors que la loss de validation a remonté de 0,2892 à 0,3851.
 **Conclusion.** Le surapprentissage est net : PR-AUC 0,69 sur le train contre
 0,13 en 1995, et loss de validation qui remonte pendant que celle du train
 baisse. Mais il touche surtout la **calibration**. La probabilité moyenne
-prédite en validation glisse de 0,0595 (époque 21) à 0,0485 (époque 100), et
+prédite en validation (courbe moyenne) glisse de 0,0598 au creux de la loss
+(époque 25) à 0,0485 à l'époque 100, et
 la loss pénalise les erreurs sur-confiantes. Le **classement**, lui, reste à
 plat entre les époques 40 et 100. Pour un outil de triage jugé à la PR-AUC, la
 loss de validation n'est donc pas le bon signal d'arrêt. On le retrouve en E3
@@ -158,12 +162,18 @@ weight decay ne changent rien (+0,0002 à chaque ajout, pour un ES ≈ 0,021) :
 on ne peut pas juger un régulariseur tant que l'arrêt précoce fige le réseau
 au hasard.
 
-**À propos de la figure** `E2.png` : les courbes moyennes ne sont calculées
+**À propos de la figure** `E2.png` : ses courbes moyennes ne sont calculées
 qu'avec les seeds **encore en cours**. Après l'époque 17, les deux runs
 effondrés sortent de la moyenne (5 runs jusqu'à l'époque 16, 3 de l'époque 18
-à 47, 1 seul après l'époque 61). La figure montre donc une PR-AUC de
-validation proche de 0,135, alors que le tableau donne 0,103 en 1995. Il faut
-lire la figure avec le tableau.
+à 47, 1 seul après l'époque 61), et la courbe finit vers 0,135. Le notebook 05
+(section 3) redessine E2 et E3 depuis les `*_history.csv` : une ligne par seed,
+et une moyenne où chaque run arrêté garde sa valeur à l'époque retenue
+jusqu'à la fin. La courbe du bras avec arrêt précoce finit alors à 0,129, la
+moyenne des 5 réseaux réellement retenus. Elle reste au-dessus du tableau
+(0,103), parce qu'elle est mesurée sur la validation interne de 1994, celle
+qui a servi à choisir l'époque (donc optimiste), alors que le tableau est
+mesuré sur 1995. Cet écart vaut 0,025 avec arrêt précoce contre 0,007 pour le
+starter : c'est lui-même un symptôme de l'arrêt sur un pic de bruit.
 
 ---
 
@@ -273,14 +283,20 @@ L'ensemble **contient donc les deux réseaux effondrés**.
 réseaux atteint 0,1278, le niveau des bras stables (onehot_min10 :
 0,1289 ± 0,0040), avec un meilleur Brier (0,0545). La moyenne des logits sert
 d'**assurance** contre une mauvaise seed. Elle explique pourquoi le MLP v2, qui
-utilise un arrêt précoce naïf mais 5 seeds, a pu se classer 1er en CV. Limite :
-l'ensemble n'a qu'**un** run, donc son propre écart-type est inconnu, et le
-verdict « non distinguable du bruit » du rapport compare une valeur unique à la
-dispersion d'un réseau seul. Pour mesurer la variance d'un ensemble de 5, il
-faudrait plusieurs runs d'ensembles : **MANQUANT** (non lancé). La figure
-`E4.png` montre deux courbes superposées : c'est normal, car l'historique de
-l'ensemble est celui de ses 5 membres, identiques aux 5 runs simples.
-L'ensemble ne se voit que dans les métriques finales.
+utilise un arrêt précoce naïf mais 5 seeds, a pu se classer 1er en CV.
+
+**Les courbes de `E4.png` sont identiques par construction.** L'historique de
+l'ensemble est celui de ses 5 membres, qui sont exactement les 5 runs du bras
+« 1 réseau ». La figure ne peut donc rien montrer : l'effet de la moyenne **ne
+se lit que dans les métriques finales** ci-dessus.
+
+**Limite.** Un seul ensemble a été entraîné (n_runs = 1) : on n'a pas lancé
+plusieurs ensembles sur d'autres jeux de seeds. La variance d'un ensemble de 5
+n'est donc pas mesurée, et l'on ne peut pas affirmer que 0,1278 est
+significativement au-dessus d'un réseau seul. On peut seulement dire qu'un
+ensemble qui contient deux membres effondrés atteint le niveau des bras
+stables. Le verdict « non distinguable du bruit » du rapport compare d'ailleurs
+une valeur unique à la dispersion d'un réseau seul.
 
 ---
 
@@ -299,7 +315,11 @@ PR-AUC par fold : 0,1009 / 0,1296 / 0,1802 / 0,2042, soit une moyenne de
 reproduite, et un test le vérifie (`tests/test_v2.py::test_mlp_record_history_does_not_change_scores`).
 L'historique montre que le MLP v2 a le **même risque** que E2 et E3 : au fold 2,
 deux des cinq réseaux (seeds 45 et 46) retiennent l'époque 3. La moyenne des
-5 réseaux (E4) amortit ce risque, mais ne le supprime pas.
+5 réseaux (E4) amortit ce risque, mais ne le supprime pas. Les courbes
+d'entraînement par fold (notebook 05, section 5) montrent aussi l'effet de
+pos_weight ≈ 15 : la loss de validation atteint son minimum dès les époques 1
+à 9, puis remonte jusqu'à 8 fois ce minimum, alors que la PR-AUC de validation
+oscille sans suivre la loss.
 
 ---
 
@@ -313,6 +333,15 @@ Changer le réseau après avoir vu 1996 reviendrait à resélectionner sur le
 holdout. Le MLP de la comparaison est donc celui de `best_params.json`, en CV
 ancrée et sur 1996, comme les 10 autres familles.
 
+C'est pourquoi il garde pos_weight ≈ 15 alors que E1 conclut que 1 suffit. Les
+expériences sont un **diagnostic** fait après le gel du protocole et la lecture
+de 1996 : y adapter le modèle serait une re-sélection a posteriori. L'effet de
+pos_weight sur le classement est d'ailleurs faible (−0,0077 à 2,5 ES en E1) ;
+c'est surtout la calibration qui souffre. Or le bloc 4 recalibre
+(isotonique) le modèle déployé avant de fixer le seuil, et ferait de même pour
+le réseau s'il était choisi. pos_weight = 1 et `min_epochs = 10` sont des
+pistes pour une v3.
+
 **2. La configuration recommandée par le journal.** Elle sert de piste pour
 une prochaine itération du protocole :
 
@@ -325,9 +354,21 @@ une prochaine itération du protocole :
 | dropout / weight decay | 0,3 / 1e-4 (sans effet mesurable) | effet nul face au bruit (E2) ; conservés comme régularisation légère |
 | nombre de réseaux | **moyenne de 5** | assurance contre une mauvaise seed (E4) |
 
-Ce qui n'a **pas** été mesuré : la combinaison embeddings_min10 avec 5 réseaux
-moyennés (**MANQUANT**). Sa validation se ferait dans un protocole v3, avec
-la CV ancrée et un nouveau holdout, puisque 1996 est déjà consommé.
+**Ce qui n'a pas été mesuré.** Chaque ingrédient de cette configuration a été
+testé séparément (embeddings et chauffe en E3, moyenne de 5 réseaux en E4),
+jamais ensemble, et pos_weight = 1 n'a pas été croisé avec eux. On ne peut
+donc pas dire si leurs effets s'additionnent, ni quel serait le niveau de
+cette configuration : c'est une hypothèse, pas un résultat. Sa validation se
+ferait dans un protocole v3, avec la CV ancrée et un nouveau holdout, puisque
+1996 est déjà consommé.
+
+**Autres limites de mesure.** Les CSV de synthèse ne gardent que la moyenne et
+l'écart-type de chaque bras, pas la PR-AUC de chaque seed. On ne peut donc pas
+faire de test apparié (même seed, deux bras) : l'erreur-type ES suppose des
+bras indépendants. Elle est conservatrice si une même seed rapproche les deux
+bras, mais on ne peut pas le vérifier. Enfin, la durée d'entraînement n'a pas
+été chronométrée : le surcoût du réseau face aux arbres n'est chiffré qu'en
+latence d'inférence (`reports/v2/results/latency.csv`).
 
 **Message.** Le réseau n'est pas meilleur que le ML classique de façon
 démontrée (voir `notebooks/05_neural_network.ipynb`, section 6). Le journal
