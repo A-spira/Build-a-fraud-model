@@ -187,12 +187,23 @@ class EmbeddingMLPClassifier(ClassifierMixin, BaseEstimator):
       prédite sur la validation. Ce suivi ne fait que LIRE l'état du réseau : il
       ne consomme aucun tirage aléatoire et ne change aucun calcul. À ``False``
       (défaut), les scores sont identiques à l'octet près aux résultats v2.
+    - ``min_epochs`` / ``early_stopping_metric`` (extension « Neural Networks ») :
+      réglages de l'arrêt précoce utilisés par les expériences du journal.
+      ``min_epochs`` (défaut 0) : tant que l'époque est strictement inférieure à
+      ``min_epochs``, on n'actualise ni la meilleure époque ni la patience (phase
+      de chauffe) — utile quand la PR-AUC de validation a un pic de bruit très
+      tôt. ``early_stopping_metric`` (défaut ``"pr_auc"``) : critère de sélection
+      de l'époque, ``"pr_auc"`` (plus haute) ou ``"loss"`` (perte de validation
+      la plus basse). AUX DÉFAUTS (``min_epochs=0``, ``"pr_auc"``), la boucle est
+      identique à l'octet près au comportement v2 : ``epoch < 0`` est toujours
+      faux et le score sélectionné reste la PR-AUC.
     """
 
     def __init__(self, hidden_layers: Iterable[int] = (128, 64), max_embedding_dim: int = 8,
                  dropout: float = 0.2, learning_rate: float = 1e-3,
                  weight_decay: float = 1e-5, batch_size: int = 256, pos_weight: float = 1.0,
                  max_epochs: int = 200, patience: int = 15, validation_fraction: float = 0.15,
+                 min_epochs: int = 0, early_stopping_metric: str = "pr_auc",
                  refit_full: bool = True, n_seeds: int = 5, record_history: bool = False,
                  random_state: int = eda.RANDOM_STATE):
         self.hidden_layers = hidden_layers
@@ -205,6 +216,8 @@ class EmbeddingMLPClassifier(ClassifierMixin, BaseEstimator):
         self.max_epochs = max_epochs
         self.patience = patience
         self.validation_fraction = validation_fraction
+        self.min_epochs = min_epochs
+        self.early_stopping_metric = early_stopping_metric
         self.refit_full = refit_full
         self.n_seeds = n_seeds
         self.record_history = record_history
@@ -262,8 +275,16 @@ class EmbeddingMLPClassifier(ClassifierMixin, BaseEstimator):
             if record:
                 history.append(self._epoch_record(seed, epoch, batch_losses, grad_norms,
                                                    val_logits, val[2], loss_fn, ap))
-            if ap > best_ap:
-                best_ap, best_epoch, waited = ap, epoch, 0
+            if epoch < self.min_epochs:          # chauffe : ni sélection ni patience
+                continue
+            score = ap                           # défaut : PR-AUC (plus haute = mieux)
+            if self.early_stopping_metric == "loss":
+                with torch.no_grad():            # perte de validation (plus basse = mieux)
+                    score = -float(loss_fn(
+                        torch.from_numpy(np.asarray(val_logits, dtype=np.float32)),
+                        torch.from_numpy(np.asarray(val[2], dtype=np.float32))).item())
+            if score > best_ap:
+                best_ap, best_epoch, waited = score, epoch, 0
                 best_state = {k: v.clone() for k, v in net.state_dict().items()}
             else:
                 waited += 1
