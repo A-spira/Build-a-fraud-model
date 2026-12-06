@@ -59,7 +59,7 @@ Histogramme des scores : `figures/E1_scores.png`.
 | pos_weight=sqrt(neg/pos) | pos_weight = sqrt(neg/pos) = 3.744 | 0.1219 ± 0.0030 | 0.6958 ± 0.0034 | 0.0747 ± 0.0017 | 0.0849 ± 0.0039 | 0.6745 ± 0.0236 | 100 | 5 |
 | pos_weight=neg/pos | pos_weight = neg/pos = 14.017 | 0.1197 ± 0.0029 | 0.6940 ± 0.0041 | 0.1081 ± 0.0037 | 0.1421 ± 0.0059 | 0.5621 ± 0.0336 | 100 | 5 |
 
-**Lecture (auto).** Référence : *pos_weight=1* (PR-AUC 0.1274 ± 0.0061).
+**Lecture (auto).** Référence : *pos_weight=1* (PR-AUC 0.1274 ± 0.0061). Un écart n'est un *effet* que s'il dépasse l'écart-type entre seeds.
 - *pos_weight=sqrt(neg/pos)* : Δ PR-AUC = -0.0055 (seuil bruit ±0.0061) → **non distinguable du bruit**.
 - *pos_weight=neg/pos* : Δ PR-AUC = -0.0077 (seuil bruit ±0.0061) → **effet**.
 
@@ -82,15 +82,17 @@ Meilleur bras sur 1995 : **pos_weight=1** (PR-AUC = 0.1274).
 
 | variant | changed | PR-AUC(1995) | ROC-AUC(1995) | Brier | proba moy. | PR-AUC(train) | best_epoch | n_runs |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| starter | MLP de départ (référence E0, SANS arrêt précoce) | 0.1274 ± 0.0061 | 0.7064 ± 0.0073 | 0.0595 ± 0.0011 | 0.0455 ± 0.0025 | 0.6861 ± 0.0037 | 100 | 5 |
 | +arret_precoce | arrêt précoce (patience 15) ajouté au MLP de départ | 0.1034 ± 0.0332 | 0.6420 ± 0.1298 | 0.0794 ± 0.0448 | 0.1428 ± 0.1439 | 0.3109 ± 0.2142 | 28.8000 | 5 |
 | +dropout0.3 | dropout 0.3 ajouté | 0.1036 ± 0.0335 | 0.6431 ± 0.1303 | 0.0794 ± 0.0454 | 0.1420 ± 0.1458 | 0.3154 ± 0.2112 | 34.6000 | 5 |
 | +weight_decay1e-4 | weight_decay 1e-4 ajouté | 0.1038 ± 0.0337 | 0.6437 ± 0.1309 | 0.0794 ± 0.0454 | 0.1423 ± 0.1456 | 0.3113 ± 0.2073 | 33.6000 | 5 |
 
-**Lecture (auto).** Référence : *+arret_precoce* (PR-AUC 0.1034 ± 0.0332).
-- *+dropout0.3* : Δ PR-AUC = +0.0002 (seuil bruit ±0.0332) → **non distinguable du bruit**.
-- *+weight_decay1e-4* : Δ PR-AUC = +0.0004 (seuil bruit ±0.0332) → **non distinguable du bruit**.
+**Lecture (auto).** Référence : *starter* (PR-AUC 0.1274 ± 0.0061). Un écart n'est un *effet* que s'il dépasse l'écart-type entre seeds.
+- *+arret_precoce* : Δ PR-AUC = -0.0240 (seuil bruit ±0.0061) → **effet**.
+- *+dropout0.3* : Δ PR-AUC = -0.0238 (seuil bruit ±0.0061) → **effet**.
+- *+weight_decay1e-4* : Δ PR-AUC = -0.0236 (seuil bruit ±0.0061) → **effet**.
 
-Meilleur bras sur 1995 : **+weight_decay1e-4** (PR-AUC = 0.1038).
+Meilleur bras sur 1995 : **starter** (PR-AUC = 0.1274).
 
 **Conclusion.** À RÉDIGER (bloc 5 — journal)
 
@@ -109,15 +111,19 @@ Meilleur bras sur 1995 : **+weight_decay1e-4** (PR-AUC = 0.1038).
 
 | variant | changed | PR-AUC(1995) | ROC-AUC(1995) | Brier | proba moy. | PR-AUC(train) | best_epoch | n_runs |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| one-hot | catégories en one-hot (MLP tabulaire nu) | 0.1038 ± 0.0337 | 0.6437 ± 0.1309 | 0.0794 ± 0.0454 | 0.1423 ± 0.1456 | 0.3113 ± 0.2073 | 33.6000 | 5 |
-| embeddings_naif | embeddings, arrêt précoce PR-AUC (naïf) | 0.1192 ± 0.0391 | 0.6827 ± 0.1344 | 0.0660 ± 0.0237 | 0.0953 ± 0.1042 | 0.4017 ± 0.2274 | 53.8000 | 5 |
-| embeddings_min10 | correctif : 10 époques de chauffe avant arrêt précoce | 0.1366 ± 0.0024 | 0.7432 ± 0.0100 | 0.0554 ± 0.0015 | 0.0484 ± 0.0034 | 0.4866 ± 0.1211 | 67 | 5 |
-| embeddings_valloss | correctif : arrêt précoce sur la loss de validation | 0.1028 ± 0.0420 | 0.6496 ± 0.1453 | 0.0550 ± 0.0014 | 0.0645 ± 0.0124 | 0.2160 ± 0.1257 | 18.8000 | 5 |
+| starter | MLP de départ (référence E0, SANS arrêt précoce) | 0.1274 ± 0.0061 | 0.7064 ± 0.0073 | 0.0595 ± 0.0011 | 0.0455 ± 0.0025 | 0.6861 ± 0.0037 | 100 | 5 |
+| one-hot | one-hot + arrêt précoce PR-AUC (config E2) | 0.1038 ± 0.0337 | 0.6437 ± 0.1309 | 0.0794 ± 0.0454 | 0.1423 ± 0.1456 | 0.3113 ± 0.2073 | 33.6000 | 5 |
+| onehot_min10 | correctif : one-hot + 10 époques de chauffe | 0.1289 ± 0.0040 | 0.7356 ± 0.0047 | 0.0555 ± 0.0006 | 0.0489 ± 0.0012 | 0.4780 ± 0.0503 | 59.4000 | 5 |
+| embeddings_naif | embeddings + arrêt précoce PR-AUC (naïf) | 0.1192 ± 0.0391 | 0.6827 ± 0.1344 | 0.0660 ± 0.0237 | 0.0953 ± 0.1042 | 0.4017 ± 0.2274 | 53.8000 | 5 |
+| embeddings_min10 | correctif : embeddings + 10 époques de chauffe | 0.1366 ± 0.0024 | 0.7432 ± 0.0100 | 0.0554 ± 0.0015 | 0.0484 ± 0.0034 | 0.4866 ± 0.1211 | 67 | 5 |
+| embeddings_valloss | correctif : embeddings + arrêt précoce sur la loss de validation | 0.1028 ± 0.0420 | 0.6496 ± 0.1453 | 0.0550 ± 0.0014 | 0.0645 ± 0.0124 | 0.2160 ± 0.1257 | 18.8000 | 5 |
 
-**Lecture (auto).** Référence : *one-hot* (PR-AUC 0.1038 ± 0.0337).
-- *embeddings_naif* : Δ PR-AUC = +0.0154 (seuil bruit ±0.0337) → **non distinguable du bruit**.
-- *embeddings_min10* : Δ PR-AUC = +0.0329 (seuil bruit ±0.0337) → **non distinguable du bruit**.
-- *embeddings_valloss* : Δ PR-AUC = -0.0010 (seuil bruit ±0.0337) → **non distinguable du bruit**.
+**Lecture (auto).** Référence : *onehot_min10* (PR-AUC 0.1289 ± 0.0040). Un écart n'est un *effet* que s'il dépasse l'écart-type entre seeds.
+- *starter* : Δ PR-AUC = -0.0015 (seuil bruit ±0.0040) → **non distinguable du bruit**.
+- *one-hot* : Δ PR-AUC = -0.0251 (seuil bruit ±0.0040) → **effet**.
+- *embeddings_naif* : Δ PR-AUC = -0.0097 (seuil bruit ±0.0040) → **effet**.
+- *embeddings_min10* : Δ PR-AUC = +0.0077 (seuil bruit ±0.0040) → **effet**.
+- *embeddings_valloss* : Δ PR-AUC = -0.0261 (seuil bruit ±0.0040) → **effet**.
 
 Meilleur bras sur 1995 : **embeddings_min10** (PR-AUC = 0.1366).
 
@@ -144,7 +150,7 @@ Meilleur bras sur 1995 : **embeddings_min10** (PR-AUC = 0.1366).
 | 1_reseau | 1 réseau (distribution sur les seeds) | 0.1038 ± 0.0337 | 0.6437 ± 0.1309 | 0.0794 ± 0.0454 | 0.1423 ± 0.1456 | 0.3113 ± 0.2073 | 33.6000 | 5 |
 | moyenne_5_reseaux | moyenne de 5 réseaux (un run, n_seeds=5) | 0.1278 | 0.7349 | 0.0545 | 0.0711 | 0.4676 | 33.6000 | 1 |
 
-**Lecture (auto).** Référence : *1_reseau* (PR-AUC 0.1038 ± 0.0337).
+**Lecture (auto).** Référence : *1_reseau* (PR-AUC 0.1038 ± 0.0337). Un écart n'est un *effet* que s'il dépasse l'écart-type entre seeds.
 - *moyenne_5_reseaux* : Δ PR-AUC = +0.0240 (seuil bruit ±0.0337) → **non distinguable du bruit**.
 
 Meilleur bras sur 1995 : **moyenne_5_reseaux** (PR-AUC = 0.1278).
@@ -164,3 +170,12 @@ Les hyperparamètres retenus du MLP en v2 (`reports/v2/results/best_params.json`
 | 4 | 10039 | 1298 | 0.2042 | 0.8441 |
 
 PR-AUC moyenne sur les folds : **0.1537** (± 0.0469).
+
+
+## Limites
+
+- **Sélection sur 1995.** Le correctif `min_epochs=10` a été choisi puis évalué sur le même 1995 (split pseudo). Les chiffres de 1995 pour ce bras sont donc une estimation **légèrement optimiste** ; une évaluation vraiment indépendante demanderait un troisième jeu temporel (hors du périmètre, 1996 restant interdit ici).
+
+- **Aucun impact sur le déploiement.** Ces expériences ne modifient PAS la configuration retenue en v2 (embeddings tunés, 5 seeds, PR-AUC CV ≈ 0.154, reproduite ci-dessus). `min_epochs` / l'arrêt précoce robuste restent une **piste d'amélioration** à valider dans le protocole v2, pas un changement du modèle déployé.
+
+- **Petite validation bruitée.** L'arrêt précoce s'appuie sur la fin temporelle du train (≈ 15 % de 1994), peu de fraudes : d'où la forte variance entre seeds des bras à arrêt précoce sans chauffe.

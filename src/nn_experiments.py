@@ -122,8 +122,8 @@ class PlainMLPClassifier(ClassifierMixin, BaseEstimator):
                  learning_rate: float = 1e-3, weight_decay: float = 0.0,
                  batch_size: int = 256, pos_weight: float = 1.0, max_epochs: int = 100,
                  early_stopping: bool = False, patience: int = 15,
-                 validation_fraction: float = 0.15, refit_full: bool = False,
-                 n_seeds: int = 1, record_history: bool = False,
+                 validation_fraction: float = 0.15, min_epochs: int = 0,
+                 refit_full: bool = False, n_seeds: int = 1, record_history: bool = False,
                  random_state: int = eda.RANDOM_STATE):
         self.hidden_layers = hidden_layers
         self.dropout = dropout
@@ -135,6 +135,7 @@ class PlainMLPClassifier(ClassifierMixin, BaseEstimator):
         self.early_stopping = early_stopping
         self.patience = patience
         self.validation_fraction = validation_fraction
+        self.min_epochs = min_epochs            # époques de chauffe avant arrêt précoce
         self.refit_full = refit_full
         self.n_seeds = n_seeds
         self.record_history = record_history
@@ -177,7 +178,9 @@ class PlainMLPClassifier(ClassifierMixin, BaseEstimator):
             if record:
                 history.append(ES.EmbeddingMLPClassifier._epoch_record(
                     seed, epoch, batch_losses, grad_norms, val_logits, val[1], loss_fn, ap))
-            if self.early_stopping:
+            if not self.early_stopping:
+                best_epoch = epoch
+            elif epoch >= self.min_epochs:       # chauffe : ni sélection ni patience avant
                 if ap > best_ap:
                     best_ap, best_epoch, waited = ap, epoch, 0
                     best_state = {k: v.clone() for k, v in net.state_dict().items()}
@@ -185,8 +188,6 @@ class PlainMLPClassifier(ClassifierMixin, BaseEstimator):
                     waited += 1
                     if waited >= self.patience:
                         break
-            else:
-                best_epoch = epoch
         if self.early_stopping and best_state is not None:
             net.load_state_dict(best_state)
         net.eval()
@@ -348,6 +349,8 @@ def experiment_arms(exp: str, ytr: pd.Series) -> list[dict[str, Any]]:
         ]
     if exp == "E2":
         return [
+            dict(variant="starter", model="plain", params=STARTER,
+                 changed="MLP de départ (référence E0, SANS arrêt précoce)"),
             dict(variant="+arret_precoce", model="plain",
                  params={**STARTER, "early_stopping": True},
                  changed="arrêt précoce (patience 15) ajouté au MLP de départ"),
@@ -362,15 +365,20 @@ def experiment_arms(exp: str, ytr: pd.Series) -> list[dict[str, Any]]:
     if exp == "E3":
         emb = _emb_params(REGULARIZED)
         return [
+            dict(variant="starter", model="plain", params=STARTER,
+                 changed="MLP de départ (référence E0, SANS arrêt précoce)"),
             dict(variant="one-hot", model="plain", params=REGULARIZED,
-                 changed="catégories en one-hot (MLP tabulaire nu)"),
+                 changed="one-hot + arrêt précoce PR-AUC (config E2)"),
+            dict(variant="onehot_min10", model="plain",
+                 params={**REGULARIZED, "min_epochs": 10},
+                 changed="correctif : one-hot + 10 époques de chauffe"),
             dict(variant="embeddings_naif", model="embedding", params=emb,
-                 changed="embeddings, arrêt précoce PR-AUC (naïf)"),
+                 changed="embeddings + arrêt précoce PR-AUC (naïf)"),
             dict(variant="embeddings_min10", model="embedding", params=emb, min_epochs=10,
-                 changed="correctif : 10 époques de chauffe avant arrêt précoce"),
+                 changed="correctif : embeddings + 10 époques de chauffe"),
             dict(variant="embeddings_valloss", model="embedding", params=emb,
                  early_stopping_metric="loss",
-                 changed="correctif : arrêt précoce sur la loss de validation"),
+                 changed="correctif : embeddings + arrêt précoce sur la loss de validation"),
         ]
     if exp == "E4":
         return [
@@ -408,9 +416,9 @@ def fit_one_run(spec: dict[str, Any], cfg: dict[str, Any], frames: tuple, seed: 
 
 
 def run_arm(spec: dict[str, Any], cfg: dict[str, Any], frames: tuple,
-            smoke: bool) -> dict[str, Any]:
+            smoke: bool, seeds: list[int]) -> dict[str, Any]:
     """Un bras : plusieurs runs indépendants (seeds), agrégés en moyenne ± écart-type."""
-    seeds = SEEDS if spec.get("multi_seed", True) else [SEEDS[0]]
+    seeds = seeds if spec.get("multi_seed", True) else [seeds[0]]
     runs, histories, probas = [], [], []
     for seed in seeds:
         r = fit_one_run(spec, cfg, frames, seed, smoke)
@@ -443,12 +451,13 @@ def run_arm(spec: dict[str, Any], cfg: dict[str, Any], frames: tuple,
     return {"summary": summary, "history": history_df, "pooled_proba": pooled}
 
 
-def run_experiment(exp: str, cfg: dict[str, Any], frames: tuple, smoke: bool) -> pd.DataFrame:
+def run_experiment(exp: str, cfg: dict[str, Any], frames: tuple, smoke: bool,
+                   seeds: list[int]) -> pd.DataFrame:
     arms = experiment_arms(exp, frames[1])
     histories, summaries, proba_by_variant = [], [], {}
     for spec in arms:
         spec["experiment"] = exp
-        out = run_arm(spec, cfg, frames, smoke)
+        out = run_arm(spec, cfg, frames, smoke, seeds)
         histories.append(out["history"])
         summaries.append(out["summary"])
         proba_by_variant[spec["variant"]] = out["pooled_proba"]
@@ -638,15 +647,25 @@ def _result_table(df: pd.DataFrame) -> str:
     return "\n".join(lines)
 
 
-def _noise_verdict(df: pd.DataFrame) -> str:
-    """Compare chaque bras au premier : effet (> écart-type entre seeds) ou bruit."""
+# Bras de référence du verdict, par expérience (comparaison à correctif égal pour E3).
+VERDICT_REFERENCE = {"E1": "pos_weight=1", "E2": "starter", "E3": "onehot_min10",
+                     "E4": "1_reseau"}
+
+
+def _noise_verdict(exp: str, df: pd.DataFrame) -> str:
+    """Compare chaque bras à la référence de l'expérience : effet (> σ entre seeds) ou bruit."""
     if len(df) < 2:
         return ""
-    ref = df.iloc[0]
+    ref_variant = VERDICT_REFERENCE.get(exp, df.iloc[0]["variant"])
+    ref_rows = df[df["variant"] == ref_variant]
+    ref = ref_rows.iloc[0] if not ref_rows.empty else df.iloc[0]
     ref_mean, ref_std = ref["test_pr_auc_mean"], ref["test_pr_auc_std"]
     out = [f"**Lecture (auto).** Référence : *{ref['variant']}* "
-           f"(PR-AUC {_pm(ref_mean, ref_std)})."]
-    for _, r in df.iloc[1:].iterrows():
+           f"(PR-AUC {_pm(ref_mean, ref_std)}). Un écart n'est un *effet* que s'il "
+           f"dépasse l'écart-type entre seeds."]
+    for _, r in df.iterrows():
+        if r["variant"] == ref["variant"]:
+            continue
         diff = r["test_pr_auc_mean"] - ref_mean
         thr = ref_std if not math.isnan(ref_std) else r["test_pr_auc_std"]
         thr = 0.0 if math.isnan(thr) else thr
@@ -727,7 +746,7 @@ def generate_report(experiments: list[str]) -> None:
             f"**Résultat** (source : `reports/nn/results/{exp}_summary.csv`)\n",
             _result_table(df),
             "",
-            _noise_verdict(df),
+            _noise_verdict(exp, df),
             f"\nMeilleur bras sur 1995 : **{best['variant']}** "
             f"(PR-AUC = {best['test_pr_auc_mean']:.4f}).\n",
             f"**Conclusion.** {TODO}\n",
@@ -762,6 +781,22 @@ def generate_report(experiments: list[str]) -> None:
             f"\nPR-AUC moyenne sur les folds : **{fdf['val_pr_auc'].mean():.4f}** "
             f"(± {fdf['val_pr_auc'].std(ddof=1):.4f}).\n",
         ]
+    parts += [
+        "\n## Limites\n",
+        "- **Sélection sur 1995.** Le correctif `min_epochs=10` a été choisi puis "
+        "évalué sur le même 1995 (split pseudo). Les chiffres de 1995 pour ce bras "
+        "sont donc une estimation **légèrement optimiste** ; une évaluation vraiment "
+        "indépendante demanderait un troisième jeu temporel (hors du périmètre, 1996 "
+        "restant interdit ici).\n",
+        "- **Aucun impact sur le déploiement.** Ces expériences ne modifient PAS la "
+        "configuration retenue en v2 (embeddings tunés, 5 seeds, PR-AUC CV ≈ 0.154, "
+        "reproduite ci-dessus). `min_epochs` / l'arrêt précoce robuste restent une "
+        "**piste d'amélioration** à valider dans le protocole v2, pas un changement "
+        "du modèle déployé.\n",
+        "- **Petite validation bruitée.** L'arrêt précoce s'appuie sur la fin "
+        "temporelle du train (≈ 15 % de 1994), peu de fraudes : d'où la forte "
+        "variance entre seeds des bras à arrêt précoce sans chauffe.\n",
+    ]
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
     REPORT_PATH.write_text("\n".join(parts), encoding="utf-8")
     print(f"Rapport régénéré : {REPORT_PATH.relative_to(PROJECT_ROOT)}")
@@ -790,10 +825,11 @@ def main() -> None:
         generate_report(ALL_EXPERIMENTS)
         return
 
+    seeds = SEEDS[:2] if args.smoke else SEEDS          # smoke : 2 seeds pour la CI
     experiments = ALL_EXPERIMENTS if args.exp == "all" else [args.exp]
     frames = load_pseudo_split(cfg)
     for exp in experiments:
-        run_experiment(exp, cfg, frames, args.smoke)
+        run_experiment(exp, cfg, frames, args.smoke, seeds)
     if args.exp == "all" and not args.no_final:
         run_final_confirmation(cfg, args.smoke)
     generate_report(ALL_EXPERIMENTS)
