@@ -23,7 +23,7 @@ CONFIG_B4 := configs/bloc4.yaml
 .PHONY: install eda smoke train holdout report test mlflow-ui all smoke-v2 train-v2 \
         holdout-v2 report-v2 determinism-v2 night-v2 decision-v2 \
         rf-pipeline calibrate threshold diagnostic slices explain decision-bloc4 \
-        determinism-bloc4 serve test-api nn-experiments nn-smoke
+        determinism-bloc4 serve test-api nn-experiments nn-smoke nn-notebook
 
 install:
 	$(PYTHON) -m venv $(VENV)
@@ -161,3 +161,7 @@ nn-experiments:
 # Validation rapide de la chaîne (2 seeds, peu d'époques), sans confirmation finale.
 nn-smoke:
 	$(PY) src/nn_experiments.py --exp all --smoke --no-final
+
+# Notebook 05 : lit reports/nn et reports/v2 (aucun entraînement, jamais 1996).
+nn-notebook:
+	$(NBEXEC) --inplace notebooks/05_neural_network.ipynb
