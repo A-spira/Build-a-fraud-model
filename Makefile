@@ -23,7 +23,7 @@ CONFIG_B4 := configs/bloc4.yaml
 .PHONY: install eda smoke train holdout report test mlflow-ui all smoke-v2 train-v2 \
         holdout-v2 report-v2 determinism-v2 night-v2 decision-v2 \
         rf-pipeline calibrate threshold diagnostic slices explain decision-bloc4 \
-        determinism-bloc4 serve test-api
+        determinism-bloc4 serve test-api nn-experiments nn-smoke
 
 install:
 	$(PYTHON) -m venv $(VENV)
@@ -147,3 +147,17 @@ test-api:
 # API : charge le pipeline calibré final et son manifeste au démarrage.
 serve:
 	$(PY) -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+
+# --------------------------------------------------------------------------- #
+# Extension « Neural Networks » (bloc 5) — journal d'expériences.
+# 1996 n'est JAMAIS chargé (split pseudo 1994->1995 ; CV ancrée <=1995 pour la
+# confirmation finale). Sorties : reports/nn/{results,figures}, rapport
+# experiments_results.md régénéré. Ne touche ni la sélection v2 ni le bloc 4.
+# --------------------------------------------------------------------------- #
+# E0..E4 (5 seeds indépendants) + confirmation finale de la config retenue.
+nn-experiments:
+	$(PY) src/nn_experiments.py --exp all
+
+# Validation rapide de la chaîne (2 seeds, peu d'époques), sans confirmation finale.
+nn-smoke:
+	$(PY) src/nn_experiments.py --exp all --smoke --no-final

@@ -274,6 +274,34 @@ def test_mlp_early_stopping_uses_the_most_recent_rows(cfg_v2, sub):
     assert set(clf.vocab_["Make"]) == set(clean["Make"].iloc[:n_fit].astype(object))
 
 
+def test_mlp_record_history_does_not_change_scores(cfg_v2, sub, xy_train):
+    """Extension NN : record_history ne fait qu'enregistrer, les scores sont identiques."""
+    X, y = sub
+    X_eval = xy_train[0].iloc[N_SUB:N_SUB + 300]
+
+    def _mlp(record: bool):
+        pipe = M.build_pipeline("mlp", X.columns, cfg_v2, "fs_basepolicy")
+        pipe.set_params(**LIGHT_PARAMS["mlp"], clf__record_history=record)
+        return pipe.fit(X, y)
+
+    off, on = _mlp(False), _mlp(True)
+    np.testing.assert_array_equal(M.raw_scores(off, X_eval), M.raw_scores(on, X_eval))
+
+    assert off.named_steps["clf"].history_ == []        # rien enregistré sans le drapeau
+    clf = on.named_steps["clf"]
+    hist = pd.DataFrame(clf.history_)
+    cols = ["seed", "epoch", "train_loss", "val_loss", "val_pr_auc", "val_roc_auc",
+            "grad_norm_mean", "grad_norm_max", "val_mean_proba"]
+    assert list(hist.columns) == cols                   # une ligne par (seed, époque)
+    n_seeds = LIGHT_PARAMS["mlp"]["clf__n_seeds"]
+    assert set(hist["seed"]) == {clf.random_state + i for i in range(n_seeds)}
+    assert hist["epoch"].between(1, LIGHT_PARAMS["mlp"]["clf__max_epochs"]).all()
+    assert np.isfinite(hist[cols].to_numpy()).all()
+    for c in ("val_pr_auc", "val_roc_auc", "val_mean_proba"):
+        assert hist[c].between(0.0, 1.0).all(), c
+    assert (hist[["train_loss", "val_loss", "grad_norm_mean", "grad_norm_max"]] >= 0).all().all()
+
+
 def test_v2_search_spaces_respect_config_bounds(cfg_v2, xy_train):
     _, y = xy_train
     rng = np.random.default_rng(eda.RANDOM_STATE)
