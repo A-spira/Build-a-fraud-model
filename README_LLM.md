@@ -33,9 +33,10 @@
 11. Chronologie des décisions clés
 12. Pièges techniques rencontrés (et corrigés)
 13. Limites connues
-14. Travail restant et questions ouvertes
-15. Commandes utiles
-16. Glossaire
+14. Extension Neural Networks (bloc 5)
+15. Travail restant et questions ouvertes
+16. Commandes utiles
+17. Glossaire
 
 ---
 
@@ -88,9 +89,10 @@ sur 14) et **le réseau de neurones 2e**.
 | Bloc 2 v2 (11 familles + 3 barres) | Fait | `reports/v2/model_comparison.md`, `notebooks/03_model_comparison_v2.ipynb` |
 | Matrice de décision multicritère | Faite | `reports/v2/decision_matrix.md` |
 | Bloc 3 (Pipeline, MLflow, reproductibilité) | Fait, vérifié sur clone propre (v1) | `Makefile`, `src/`, `tests/` (123 tests) |
-| Bloc 4 (Decision) | **Fait** : calibration, seuil, diagnostic, slices, SHAP, API | `src/calibration.py`, `threshold.py`, `diagnostic.py`, `slices.py`, `explain.py`, `report_bloc4.py`, `bloc4.py`, `calibrators.py`, `shap_utils.py`, `api/`, `reports/bloc4/`, `notebooks/04_decision.ipynb` (branche `bloc4-decision`) |
-| `README.md` (humains) | Sections bloc 1, blocs 2–3 v1, **v2 et bloc 4 ajoutées** | `README.md` |
-| PR vers `main` | Non ouverte (l'utilisateur l'ouvre lui-même) | — |
+| Bloc 4 (Decision) | **Fait et fusionné** (PR #4) : calibration, seuil, diagnostic, slices, SHAP, API | `src/calibration.py`, `threshold.py`, `diagnostic.py`, `slices.py`, `explain.py`, `report_bloc4.py`, `bloc4.py`, `calibrators.py`, `shap_utils.py`, `api/`, `reports/bloc4/`, `notebooks/04_decision.ipynb` |
+| Extension Neural Networks (bloc 5) | **Fait** : journal E0–E4 + confirmation finale, notebook, fiche d'oral (PR #5 fusionnée ; verdicts ES + figures sans biais de survie dans la PR courante) | `src/nn_experiments.py`, `reports/nn/` (`diary.md`, `experiments_results.md`, `results/`, `figures/`, `oral_notes.md`), `notebooks/05_neural_network.ipynb`, `tests/test_nn.py` |
+| `README.md` (humains) | Sections bloc 1, blocs 2–3 v1, **v2, bloc 4 et extension réseau ajoutées** | `README.md` |
+| PR vers `main` | Bloc 4 (PR #4) et extension réseau (PR #5) **fusionnées** ; PR courante (verdicts/figures) ouverte vers `main` | — |
 
 **Branches** :
 - `main` : bloc 1 uniquement (commit `7878ef6`).
@@ -475,7 +477,7 @@ les résultats (d'où les notes mécaniques et le commit préalable).
   du modèle à celles de la règle métier**, audit des slices sensibles (EDA §5,
   `ablation_no_sex`), explications (SHAP, ou courbes pour l'EBM), API FastAPI,
   suivi de la dérive au-delà de 1996.
-- **Fait (bloc 4, branche `bloc4-decision`)** : le pipeline RF est régénéré et
+- **Fait (bloc 4, PR #4 fusionnée dans `main`)** : le pipeline RF est régénéré et
   **vérifié** (`src/bloc4.py` : refit depuis `best_params.json`, scores
   identiques à ~1e-16 au holdout figé). Calibrateur retenu **isotonique**
   (Brier 1996 0,046 ; ECE 0,006 vs 0,037 brut ; le RF brut a le même Brier que
@@ -536,7 +538,6 @@ les résultats (d'où les notes mécaniques et le commit préalable).
 | Garde-fou : la config YAML **définit** la mention de brouillon, donc la contient toujours → `train-v2` aurait refusé de tourner après le gel | mention cherchée dans le document de décisions seulement (commit `0b6f6c9`, testé) |
 | Figures illisibles avec 11 familles | styles par rôle (retenu en bleu, meilleur CV en orange, barres en gris, autres en gris clair) ; `holdout.py --figures-only` redessine sans recalculer |
 | zsh : `~caffeinate` interprété comme un dossier utilisateur | taper `caffeinate` sans tilde |
-| Push impossible depuis l'environnement de l'assistant (ni token HTTPS, ni clé SSH) | l'utilisateur pousse lui-même |
 
 ---
 
@@ -561,33 +562,89 @@ les résultats (d'où les notes mécaniques et le commit préalable).
 
 ---
 
-## 14. Travail restant et questions ouvertes
+## 14. Extension Neural Networks (bloc 5)
 
-1. **Décision d'équipe pour le bloc 4** : **TRANCHÉE** — déployer la **Random
-   Forest** (retenue par la règle v2), benchmark = règle métier partout,
-   challenger = réseau. Le bloc 4 (branche `bloc4-decision`) l'implémente : la
-   conclusion honnête reste que la RF ne bat pas démontrablement la règle métier
-   au budget de 10 %, et recommande de présenter les deux au comité.
-2. **Pousser** : branche `bloc4-decision` (bloc 4 complet) à pousser par
-   l'utilisateur ; `recap-llm` / `bloc2-comparison` déjà sur `origin`.
-3. **README humain** : sections v2 et bloc 4 **ajoutées** (commandes, où lire,
-   API).
-4. **PR vers `main`** : à ouvrir par l'utilisateur, en y intégrant v2, matrice et
-   bloc 4.
-5. **Bloc 4** : **fait** — calibration, seuil, diagnostic, slices, SHAP, FastAPI
-   (voir §2 et §10).
-6. **Oral** (10 min + 5 min) : récit attendu — v1 rigoureuse mais limitée →
-   ouverture des modèles par le professeur → v2 pré-enregistrée avec
-   déclaration honnête sur 1996 → la RF bat la LR v1 mais pas démontrablement la
-   règle métier → la matrice place la règle métier en tête. Questions probables :
-   pourquoi un split temporel ? pourquoi Nadeau-Bengio ? pourquoi le 1-SE et
-   pourquoi l'EBM est écarté ? pourquoi ne pas choisir le meilleur sur 1996 ?
-   pourquoi la règle métier gagne-t-elle la matrice ?
-7. Option non retenue mais possible : TabPFN exploratoire sur Colab, hors règle.
+Journal d'expériences contrôlées autour du MLP, **sans jamais toucher** à la
+sélection v2 ni au bloc 4 et **sans jamais charger 1996** : apprentissage sur
+1994, évaluation sur 1995 (split « pseudo ») ; confirmation finale en CV ancrée
+≤ 1995. Une seule chose change par expérience, 5 seeds indépendants, chiffres
+tous régénérés depuis les CSV (`assert_no_1996` + `tests/test_nn.py` en garde-fou).
+
+**Expériences (E0–E4).**
+- **E0 — surapprentissage.** MLP de départ, 100 époques. La loss de validation
+  passe par un creux puis remonte alors que la loss d'apprentissage baisse ; la
+  PR-AUC de classement, elle, plafonne. La loss n'est donc pas le bon signal
+  d'arrêt pour un outil de triage.
+- **E1 — pos_weight.** Pondérer la classe positive ne gagne rien en PR-AUC
+  (neg/pos : −0,0077, 2,5 ET, effet faible) et dégrade fortement la calibration
+  (Brier 0,060 → 0,108, proba moyenne 0,046 → 0,142). `pos_weight = 1` suffit
+  pour le classement.
+- **E2 — régularisation.** L'arrêt précoce naïf sur la PR-AUC de validation est
+  **nuisible** (1 à 2 seeds sur 5 figées à l'époque 1-2, loterie) ; dropout et
+  weight decay sans effet mesurable. Tous les écarts : non distinguables du bruit.
+- **E3 — catégories.** À correctif égal (10 époques de chauffe, `min_epochs=10`),
+  les **embeddings** battent le one-hot de +0,0077 (**3,8 ET, seul effet
+  solide**) et sont les plus stables (σ divisé par ≈ 16). L'« effondrement » d'un
+  run à seed unique (seed 42) était un artefact d'arrêt précoce, pas un bug
+  (vérifié sur le train).
+- **E4 — variance.** La moyenne de 5 réseaux atteint le niveau des bras stables
+  malgré 2 membres effondrés : une assurance contre une mauvaise seed. Pas de
+  verdict de bruit (valeur unique face à une dispersion).
+
+**Conclusion.** Le réseau est un **challenger** crédible (meilleur en CV v2, dans
+le bruit des meilleurs sur 1996) mais ne bat pas démontrablement le ML classique
+et perd en interprétabilité : il ne justifie pas sa complexité pour le triage. La
+valeur de l'extension est le **processus** — trois pièges identifiés (conclusion
+tirée d'une seule seed, arrêt précoce sur une petite validation bruitée, figures
+moyennées avec biais de survie) et leurs correctifs mesurés. Le MLP comparé au ML
+classique reste celui de v2, **inchangé** (`pos_weight ≈ 15`, arrêt précoce
+naïf) : y toucher après la lecture de 1996 serait une re-sélection a posteriori.
+`pos_weight = 1` et `min_epochs = 10` sont des pistes pour une v3.
+
+**Verdict « effet vs bruit ».** Le rapport auto-généré déclare un effet si
+`|Δ|` dépasse 2 erreurs-types de la différence `ES = sqrt(σa²/na + σb²/nb)`, et
+affiche le nombre d'écarts-types (le journal `diary.md` détaille le raisonnement).
+
+**Où lire.** Journal rédigé : `reports/nn/diary.md`. Résultats auto-générés :
+`reports/nn/experiments_results.md` (+ `reports/nn/results/*.csv`,
+`reports/nn/figures/*.png`, figures E2/E3 **sans biais de survie**). Notebook :
+`notebooks/05_neural_network.ipynb`. Fiche d'oral : `reports/nn/oral_notes.md`.
+Code : `src/nn_experiments.py` (instrumentation dans `src/estimators.py`),
+tests `tests/test_nn.py`.
+
+**Commandes.**
+```bash
+make nn-experiments   # E0..E4 (5 seeds) + confirmation finale ; régénère CSV, figures, rapport
+make nn-smoke         # version rapide (2 seeds, peu d'époques), pour la CI
+make nn-notebook      # exécute notebooks/05_neural_network.ipynb en place
+# Régénérer figures E2/E3 + rapport depuis les CSV, SANS réentraîner :
+.venv/bin/python src/nn_experiments.py --exp regen
+```
 
 ---
 
-## 15. Commandes utiles
+## 15. Travail restant et questions ouvertes
+
+Tout le code et les livrables sont **faits et fusionnés dans `main`** : blocs 1
+à 4 (PR #4) et l'extension réseau (PR #5, puis la PR courante pour les verdicts
+ES et les figures sans biais de survie). **Il ne reste que l'oral.**
+
+- **Oral** (10 min + 5 min) : récit attendu — v1 rigoureuse mais limitée →
+  ouverture des modèles par le professeur → v2 pré-enregistrée avec déclaration
+  honnête sur 1996 → la RF bat la LR v1 mais pas démontrablement la règle métier
+  → la matrice place la règle métier en tête → l'extension réseau, un challenger
+  crédible mais non retenu, et surtout un entraînement **compris et contrôlé**.
+  Questions probables (ML classique) : pourquoi un split temporel ? pourquoi
+  Nadeau-Bengio ? pourquoi le 1-SE et pourquoi l'EBM est écarté ? pourquoi ne
+  pas choisir le meilleur sur 1996 ? pourquoi la règle métier gagne-t-elle la
+  matrice ? Questions probables (réseau) : pourquoi `pos_weight ≈ 15` alors que
+  E1 conclut 1 ? pourquoi l'arrêt précoce fige certains réseaux ? pourquoi les
+  embeddings plutôt que le one-hot ? (voir `reports/nn/oral_notes.md`).
+- Option non retenue mais possible : TabPFN exploratoire sur Colab, hors règle.
+
+---
+
+## 16. Commandes utiles
 
 ```bash
 # Installation (Python 3.12 ; sur macOS : brew install libomp)
@@ -625,7 +682,7 @@ score = pipe.predict_proba(row)[:, 1]   # SVM : pipe.decision_function(row)
 
 ---
 
-## 16. Glossaire
+## 17. Glossaire
 
 - **PR-AUC** : aire sous la courbe précision-rappel (`average_precision`) ;
   le hasard vaut la prévalence.
