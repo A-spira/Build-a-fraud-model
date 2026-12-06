@@ -1,0 +1,4 @@
+experiment,variant,model,changed,test_pr_auc,test_roc_auc,val_pr_auc_peak,val_pr_auc_final,overfit_gap,best_epoch_mean,n_seeds,pos_weight,dropout,weight_decay,early_stopping,max_epochs,hidden_layers
+E2,+arret_precoce,plain,arrêt précoce (patience 15) ajouté au MLP de départ,0.12675470835892294,0.7184205488583892,0.15334275038219836,0.14629603233823765,0.0070467180439607036,86.0,1,1.0,0.0,0.0,True,100,[64]
+E2,+dropout0.3,plain,dropout 0.3 ajouté,0.13143573488020335,0.7398923626055093,0.13599773144199614,0.1318625821193903,0.0041351493226058356,57.0,1,1.0,0.3,0.0,True,100,[64]
+E2,+weight_decay1e-4,plain,weight_decay 1e-4 ajouté,0.1318153585353508,0.7401863017567106,0.13569306247361296,0.13151496168274965,0.004178100790863309,57.0,1,1.0,0.3,0.0001,True,100,[64]

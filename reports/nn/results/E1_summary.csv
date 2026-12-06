@@ -1,0 +1,4 @@
+experiment,variant,model,changed,test_pr_auc,test_roc_auc,val_pr_auc_peak,val_pr_auc_final,overfit_gap,best_epoch_mean,n_seeds,pos_weight,dropout,weight_decay,early_stopping,max_epochs,hidden_layers
+E1,pos_weight=1,plain,pos_weight = 1 (référence),0.12458455596096729,0.7141743839836425,0.15334275038219836,0.14629603233823765,0.0070467180439607036,100.0,1,1.0,0.0,0.0,False,100,[64]
+E1,pos_weight=sqrt(neg/pos),plain,pos_weight = sqrt(neg/pos) = 3.744,0.11274631664445524,0.6923597543673384,0.1301555302731061,0.12596782017043573,0.004187710102670383,100.0,1,3.743943764858846,0.0,0.0,False,100,[64]
+E1,pos_weight=neg/pos,plain,pos_weight = neg/pos = 14.017,0.11564291725364295,0.6957145979822061,0.12940296005077598,0.12700572044793715,0.00239723960283883,100.0,1,14.017114914425427,0.0,0.0,False,100,[64]

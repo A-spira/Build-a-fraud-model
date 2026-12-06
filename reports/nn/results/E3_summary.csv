@@ -1,0 +1,3 @@
+experiment,variant,model,changed,test_pr_auc,test_roc_auc,val_pr_auc_peak,val_pr_auc_final,overfit_gap,best_epoch_mean,n_seeds,pos_weight,dropout,weight_decay,early_stopping,max_epochs,hidden_layers
+E3,one-hot,plain,catégories en one-hot (MLP tabulaire nu),0.1318153585353508,0.7401863017567106,0.13569306247361296,0.13151496168274965,0.004178100790863309,57.0,1,1.0,0.3,0.0001,True,100,[64]
+E3,embeddings,embedding,catégories en embeddings appris (estimateur déployé),0.05028955312744888,0.4441685323543508,0.09602567515606278,0.0949485121472743,0.001077163008788476,1.0,1,1.0,0.3,0.0001,False,100,[64]

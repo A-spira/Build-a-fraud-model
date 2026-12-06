@@ -1,0 +1,3 @@
+experiment,variant,model,changed,test_pr_auc,test_roc_auc,val_pr_auc_peak,val_pr_auc_final,overfit_gap,best_epoch_mean,n_seeds,pos_weight,dropout,weight_decay,early_stopping,max_epochs,hidden_layers
+E4,1_reseau,plain,1 réseau (une seule initialisation),0.1318153585353508,0.7401863017567106,0.13569306247361296,0.13151496168274965,0.004178100790863309,57.0,1,1.0,0.3,0.0001,True,100,[64]
+E4,moyenne_5_reseaux,plain,moyenne de 5 réseaux (5 seeds),0.13319841027453858,0.7396642712549233,0.1375163113757618,0.1358738686998378,0.0016424426759240052,53.8,5,1.0,0.3,0.0001,True,100,[64]

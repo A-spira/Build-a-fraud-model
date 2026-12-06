@@ -1,0 +1,2 @@
+experiment,variant,model,changed,test_pr_auc,test_roc_auc,val_pr_auc_peak,val_pr_auc_final,overfit_gap,best_epoch_mean,n_seeds,pos_weight,dropout,weight_decay,early_stopping,max_epochs,hidden_layers
+E0,starter,plain,"MLP de départ (aucune régularisation, 100 époques fixes)",0.12458455596096729,0.7141743839836425,0.15334275038219836,0.14629603233823765,0.0070467180439607036,100.0,1,1.0,0.0,0.0,False,100,[64]
