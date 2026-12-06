@@ -160,3 +160,37 @@ curl -s -X POST "http://127.0.0.1:8000/predict?explain=true" \
 `GET /health` (version, commit, SHA des données), `GET /model-info` (features,
 seuil, budget, calibration), `POST /predict` (probabilité calibrée, score brut,
 décision « à enquêter », seuil ; `?explain=true` ajoute le top 3 SHAP).
+
+---
+
+# Extension Neural Networks — entraîner, suivre et comparer un réseau
+
+Un MLP PyTorch (embeddings des catégories) est suivi époque par époque
+(`history_` : loss train/val, PR-AUC et ROC-AUC de validation, normes de
+gradient, probabilité moyenne) et étudié par **expériences contrôlées** : une
+seule chose change par expérience (E0 à E4), 5 seeds par bras. **1996 n'est
+jamais chargé** : apprentissage sur 1994, évaluation sur 1995, confirmation
+finale en CV ancrée ≤ 1995.
+
+## Reproduire
+```bash
+make nn-smoke        # validation rapide de la chaîne (2 seeds, quelques époques)
+make nn-experiments  # E0–E4 + confirmation finale -> reports/nn/{results,figures}, experiments_results.md
+make nn-notebook     # exécute notebooks/05_neural_network.ipynb (lecture seule des résultats)
+```
+
+## Où lire les résultats
+| Fichier | Contenu |
+|---|---|
+| [`reports/nn/diary.md`](reports/nn/diary.md) | Journal Observation / Hypothèse / Action / Résultat / Conclusion, configuration finale |
+| [`notebooks/05_neural_network.ipynb`](notebooks/05_neural_network.ipynb) | Architecture, suivi de l'entraînement, journal, comparaison équitable, limites |
+| [`reports/nn/experiments_results.md`](reports/nn/experiments_results.md) | Rapport auto-généré (tableaux et figures par expérience) |
+| `reports/nn/results/` · `reports/nn/figures/` | CSV (résumés et historiques par époque) et courbes |
+| [`reports/nn/oral_notes.md`](reports/nn/oral_notes.md) | Fiche pour l'oral |
+
+## En 5 lignes
+- Sans régularisation, le MLP surapprend (loss de validation qui remonte), mais c'est surtout la **calibration** qui se dégrade : le classement (PR-AUC) plafonne.
+- `pos_weight > 1` n'améliore pas le classement et dégrade fortement la calibration : pos_weight = 1 suffit pour trier.
+- L'arrêt précoce sur la PR-AUC d'une petite validation se fige parfois à l'époque 1-2 : une **chauffe de 10 époques** divise l'écart-type entre seeds par ≈ 8 à 16, et la moyenne de 5 réseaux sert d'assurance.
+- À correctif égal, les **embeddings** battent le one-hot (+0,008 de PR-AUC, le seul gain solide) ; l'« effondrement » des embeddings vu sur une seule seed était un artefact.
+- Le MLP v2 est 1er en CV (PR-AUC 0,154) mais dans 1 SE de la Random Forest, et ne s'en distingue pas sur 1996 : un **challenger** crédible, pas un gain démontré.
