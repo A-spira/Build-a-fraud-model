@@ -105,8 +105,12 @@ les scores v2 inchangés des autres familles.
   mais reporté) ; leur classement pourrait bouger aussi.
 
 **Portée.** Les écarts entre LR, EBM, RF et MLP en CV sont de l'ordre de la
-variance due aux seeds. Sur 1996, la RF ne se distingue ni du MLP ni de la
-règle métier (`reports/v2/results/holdout_differences.csv`). Le choix de la RF
+variance due aux seeds. Sur 1996 (relecture post-hoc de
+`reports/v2/results/holdout_differences.csv`, qui ne sert à aucun choix), la RF
+ne se distingue ni du MLP, ni de l'EBM, ni de la règle métier. Elle bat en
+revanche la régression logistique (PR-AUC +0,038, IC [+0,005 ; +0,074]). La
+LR, que la règle aurait retenue 6 fois sur 10, aurait donc fait moins bien
+sur 1996. Le choix de la RF
 se défend donc par la règle pré-enregistrée et par les critères du bloc 4
 (interprétabilité, coût, calibration), **pas** par une supériorité de
 performance démontrée.
