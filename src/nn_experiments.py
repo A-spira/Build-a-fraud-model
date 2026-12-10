@@ -38,6 +38,9 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
+import platform
+import time
 import warnings
 from pathlib import Path
 from typing import Any, Iterable
@@ -47,6 +50,7 @@ import matplotlib
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt  # noqa: E402
+from joblib import Parallel, delayed  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
@@ -79,6 +83,37 @@ REPORT_PATH = PROJECT_ROOT / "reports" / "nn" / "experiments_results.md"
 # Colonnes de l'historique par époque (identiques à EmbeddingMLPClassifier).
 HISTORY_COLS = ["seed", "epoch", "train_loss", "val_loss", "val_pr_auc", "val_roc_auc",
                 "grad_norm_mean", "grad_norm_max", "val_mean_proba"]
+
+# Processus parallèles (torch reste à un thread dans chaque processus : chaque run
+# fixe ses propres seeds, donc le résultat ne dépend pas du nombre de processus).
+N_JOBS = int(os.environ.get("NN_JOBS", max(1, (os.cpu_count() or 2) - 2)))
+TIMINGS_PATH = RESULTS_DIR / "timings.csv"
+# gzip sans horodatage : deux exécutions écrivent les mêmes octets.
+GZIP = {"method": "gzip", "mtime": 0}
+
+
+def machine_info() -> dict[str, str]:
+    """Machine et versions, recopiées dans ``timings.csv`` (jamais dans les CSV
+    de résultats, qui doivent rester identiques d'une exécution à l'autre)."""
+    import sklearn
+    return {"machine": f"{platform.system()} {platform.machine()}",
+            "python": platform.python_version(), "torch": torch.__version__,
+            "sklearn": sklearn.__version__, "n_jobs": str(N_JOBS)}
+
+
+def write_timings(exp: str, rows: list[dict[str, Any]]) -> None:
+    """Durées de fit de l'expérience ``exp`` dans ``timings.csv`` (remplace les
+    lignes précédentes de cette expérience). Fichier exclu des contrôles de
+    déterminisme : une durée change à chaque exécution."""
+    df = pd.DataFrame(rows)
+    for k, v in machine_info().items():
+        df[k] = v
+    df.insert(0, "experiment", exp)
+    if TIMINGS_PATH.exists():
+        old = pd.read_csv(TIMINGS_PATH)
+        df = pd.concat([old[old["experiment"] != exp], df], ignore_index=True)
+    TIMINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(TIMINGS_PATH, index=False)
 
 def _diary_ref(exp: str) -> str:
     """Renvoi vers la section correspondante du journal (reports/nn/diary.md).
@@ -118,7 +153,9 @@ class PlainMLPClassifier(ClassifierMixin, BaseEstimator):
     catégories : ici une matrice dense déjà encodée en one-hot et standardisée.
 
     - ``early_stopping`` : si ``True``, choisit l'époque sur la PR-AUC de la
-      validation (fin temporelle du train) et restaure les meilleurs poids. Si
+      validation (les ``validation_fraction`` dernières lignes du train dans
+      l'ordre de ``PolicyNumber``, qui n'est pas chronologique à l'intérieur
+      d'une année) et restaure les meilleurs poids. Si
       ``False`` (MLP de départ E0), entraîne exactement ``max_epochs`` époques et
       garde les poids finaux — on observe alors le surapprentissage dans
       ``history_``.
@@ -404,6 +441,16 @@ def experiment_arms(exp: str, ytr: pd.Series) -> list[dict[str, Any]]:
 # --------------------------------------------------------------------------- #
 # Exécution
 # --------------------------------------------------------------------------- #
+def arm_option(spec: dict[str, Any], key: str, default: Any) -> Any:
+    """Valeur EFFECTIVE d'un réglage d'arrêt précoce pour un bras.
+
+    Le MLP nu reçoit ``min_epochs`` dans ``params`` ; le MLP à embeddings le reçoit
+    au niveau du bras (``spec``). Correctif de l'audit (constat H) : la synthèse
+    lisait seulement ``spec`` et écrivait 0 pour ``onehot_min10``, qui tournait
+    pourtant avec 10 époques de chauffe."""
+    return spec.get(key, spec["params"].get(key, default))
+
+
 def fit_one_run(spec: dict[str, Any], cfg: dict[str, Any], frames: tuple, seed: int,
                 smoke: bool) -> dict[str, Any]:
     """Un run (un random_state) : entraîne, note train et 1995, lit l'historique."""
@@ -415,28 +462,49 @@ def fit_one_run(spec: dict[str, Any], cfg: dict[str, Any], frames: tuple, seed: 
         pipe = embedding_pipeline(Xtr.columns, cfg, params, seed=seed, record_history=True,
                                   min_epochs=spec.get("min_epochs", 0),
                                   early_stopping_metric=spec.get("early_stopping_metric", "pr_auc"))
+    start = time.perf_counter()
     pipe.fit(Xtr, ytr)
+    fit_seconds = time.perf_counter() - start
     clf = pipe.named_steps["clf"]
     train_m, _ = eval_metrics(pipe, Xtr, ytr)
     test_m, test_proba = eval_metrics(pipe, Xte, yte)
     hist = pd.DataFrame(clf.history_, columns=HISTORY_COLS)
     hist.insert(0, "run_seed", seed)
     return {"train": train_m, "test": test_m, "test_proba": test_proba,
-            "best_epochs": list(getattr(clf, "best_epochs_", [])), "history": hist}
+            "best_epochs": list(getattr(clf, "best_epochs_", [])), "history": hist,
+            "fit_seconds": fit_seconds, "seed": seed}
+
+
+def arm_seeds(spec: dict[str, Any], seeds: list[int]) -> list[int]:
+    return seeds if spec.get("multi_seed", True) else [seeds[0]]
 
 
 def run_arm(spec: dict[str, Any], cfg: dict[str, Any], frames: tuple,
-            smoke: bool, seeds: list[int]) -> dict[str, Any]:
-    """Un bras : plusieurs runs indépendants (seeds), agrégés en moyenne ± écart-type."""
-    seeds = seeds if spec.get("multi_seed", True) else [seeds[0]]
-    runs, histories, probas = [], [], []
-    for seed in seeds:
-        r = fit_one_run(spec, cfg, frames, seed, smoke)
-        runs.append(r)
+            smoke: bool, seeds: list[int], runs: list[dict[str, Any]] | None = None
+            ) -> dict[str, Any]:
+    """Un bras : plusieurs runs indépendants (seeds), agrégés en moyenne ± écart-type.
+
+    ``runs`` : runs déjà calculés (exécution parallèle de ``run_experiment``) ;
+    sinon on les calcule ici, en série."""
+    seeds = arm_seeds(spec, seeds)
+    if runs is None:
+        runs = [fit_one_run(spec, cfg, frames, seed, smoke) for seed in seeds]
+    histories, probas, run_rows, pred_frames = [], [], [], []
+    yte = np.asarray(frames[3]).astype(int)
+    policy = frames[2]["PolicyNumber"].to_numpy()
+    for r in runs:
         h = r["history"].copy()
         h.insert(0, "variant", spec["variant"])
         histories.append(h)
         probas.append(r["test_proba"])
+        run_rows.append({"experiment": spec["experiment"], "variant": spec["variant"],
+                         "run_seed": r["seed"],
+                         **{f"test_{k}": v for k, v in r["test"].items()},
+                         **{f"train_{k}": v for k, v in r["train"].items()},
+                         "best_epochs": " ".join(str(e) for e in r["best_epochs"])})
+        pred_frames.append(pd.DataFrame({"variant": spec["variant"], "run_seed": r["seed"],
+                                         "PolicyNumber": policy, "y": yte,
+                                         "proba": r["test_proba"]}))
     params = spec["params"]
     summary = {
         "experiment": spec["experiment"], "variant": spec["variant"], "model": spec["model"],
@@ -452,24 +520,40 @@ def run_arm(spec: dict[str, Any], cfg: dict[str, Any], frames: tuple,
     summary["pos_weight"] = params.get("pos_weight", 1.0)
     summary["dropout"] = params.get("dropout", 0.0)
     summary["weight_decay"] = params.get("weight_decay", 0.0)
-    summary["min_epochs"] = spec.get("min_epochs", 0)
-    summary["es_metric"] = spec.get("early_stopping_metric", "pr_auc")
+    summary["min_epochs"] = int(arm_option(spec, "min_epochs", 0))
+    summary["es_metric"] = arm_option(spec, "early_stopping_metric", "pr_auc")
     summary["hidden_layers"] = str(params.get("hidden_layers"))
     history_df = pd.concat(histories, ignore_index=True)
     # proba moyenne par échantillon (sur les seeds) pour l'histogramme
     pooled = np.concatenate(probas)
-    return {"summary": summary, "history": history_df, "pooled_proba": pooled}
+    timings = [{"variant": spec["variant"], "seed": r["seed"], "fold": "",
+                "fit_seconds": round(r["fit_seconds"], 3)} for r in runs]
+    return {"summary": summary, "history": history_df, "pooled_proba": pooled,
+            "runs": pd.DataFrame(run_rows), "predictions": pd.concat(pred_frames),
+            "timings": timings}
 
 
 def run_experiment(exp: str, cfg: dict[str, Any], frames: tuple, smoke: bool,
                    seeds: list[int]) -> pd.DataFrame:
     arms = experiment_arms(exp, frames[1])
-    histories, summaries, proba_by_variant = [], [], {}
     for spec in arms:
         spec["experiment"] = exp
-        out = run_arm(spec, cfg, frames, smoke, seeds)
+    # Tous les runs (bras x seed) de l'expérience en parallèle, par processus.
+    tasks = [(i, seed) for i, spec in enumerate(arms) for seed in arm_seeds(spec, seeds)]
+    results = Parallel(n_jobs=N_JOBS)(
+        delayed(fit_one_run)(arms[i], cfg, frames, seed, smoke) for i, seed in tasks)
+    by_arm: dict[int, list] = {}
+    for (i, _), r in zip(tasks, results):
+        by_arm.setdefault(i, []).append(r)
+    histories, summaries, proba_by_variant = [], [], {}
+    run_tables, pred_tables, timing_rows = [], [], []
+    for i, spec in enumerate(arms):
+        out = run_arm(spec, cfg, frames, smoke, seeds, runs=by_arm[i])
         histories.append(out["history"])
         summaries.append(out["summary"])
+        run_tables.append(out["runs"])
+        pred_tables.append(out["predictions"])
+        timing_rows += out["timings"]
         proba_by_variant[spec["variant"]] = out["pooled_proba"]
         s = out["summary"]
         print(f"[{exp}] {spec['variant']:<22} "
@@ -480,6 +564,11 @@ def run_experiment(exp: str, cfg: dict[str, Any], frames: tuple, smoke: bool,
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     history_df.to_csv(RESULTS_DIR / f"{exp}_history.csv", index=False)
     summary_df.to_csv(RESULTS_DIR / f"{exp}_summary.csv", index=False)
+    # Traçabilité par seed (audit) : métriques et probabilités 1995 de chaque run.
+    pd.concat(run_tables, ignore_index=True).to_csv(RESULTS_DIR / f"{exp}_runs.csv", index=False)
+    pd.concat(pred_tables, ignore_index=True).to_csv(
+        RESULTS_DIR / f"{exp}_predictions.csv.gz", index=False, compression=GZIP)
+    write_timings(exp, timing_rows)
     plot_experiment(exp, history_df)
     if exp == "E1":
         plot_score_histogram(exp, proba_by_variant, frames[3])
@@ -500,7 +589,10 @@ def _retained_epoch_by_seed(exp: str, history: pd.DataFrame) -> dict[tuple, int]
             kept[(variant, seed)] = int(g["epoch"].max())
             continue
         gg = g[g["epoch"] >= int(s.loc[variant, "min_epochs"])]
-        idx = (gg["val_loss"].idxmin() if str(s.loc[variant, "es_metric"]) == "loss"
+        if gg.empty:          # chauffe plus longue que l'entraînement : poids finaux gardés
+            kept[(variant, seed)] = int(g["epoch"].max())
+            continue
+        idx =(gg["val_loss"].idxmin() if str(s.loc[variant, "es_metric"]) == "loss"
                else gg["val_pr_auc"].idxmax())
         kept[(variant, seed)] = int(gg.loc[idx, "epoch"])
     return kept
@@ -896,13 +988,16 @@ def generate_report(experiments: list[str]) -> None:
         "indépendante demanderait un troisième jeu temporel (hors du périmètre, 1996 "
         "restant interdit ici).\n",
         "- **Aucun impact sur le déploiement.** Ces expériences ne modifient PAS la "
-        "configuration retenue en v2 (embeddings tunés, 5 seeds, PR-AUC CV ≈ 0.154, "
-        "reproduite ci-dessus). `min_epochs` / l'arrêt précoce robuste restent une "
-        "**piste d'amélioration** à valider dans le protocole v2, pas un changement "
-        "du modèle déployé.\n",
-        "- **Petite validation bruitée.** L'arrêt précoce s'appuie sur la fin "
-        "temporelle du train (≈ 15 % de 1994), peu de fraudes : d'où la forte "
-        "variance entre seeds des bras à arrêt précoce sans chauffe.\n",
+        "configuration retenue en v2 (embeddings tunés, 5 seeds, PR-AUC CV ≈ 0.154 "
+        "à la seed 42, reproduite ci-dessus ; sa dispersion entre seeds est mesurée "
+        "par E7, `audit_results.md`). `min_epochs` / l'arrêt précoce robuste restent "
+        "une **piste d'amélioration** pour une v3, pas un changement du modèle "
+        "déployé.\n",
+        "- **Petite validation bruitée.** L'arrêt précoce s'appuie sur les 15 % "
+        "dernières lignes du train dans l'ordre de `PolicyNumber` (qui n'est pas "
+        "chronologique à l'intérieur d'une année : ces lignes couvrent les 12 mois "
+        "de 1994), peu de fraudes : d'où la forte variance entre seeds des bras à "
+        "arrêt précoce sans chauffe.\n",
     ]
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
     REPORT_PATH.write_text("\n".join(parts), encoding="utf-8")
@@ -913,6 +1008,17 @@ def generate_report(experiments: list[str]) -> None:
 # CLI
 # --------------------------------------------------------------------------- #
 ALL_EXPERIMENTS = ["E0", "E1", "E2", "E3", "E4"]
+SMOKE_DIR = PROJECT_ROOT / "build" / "nn_smoke"
+
+
+def use_smoke_outputs() -> None:
+    """``--smoke`` écrit dans ``build/nn_smoke`` (gitignoré) : une validation
+    rapide de la chaîne ne doit jamais écraser les résultats commités."""
+    global RESULTS_DIR, FIGURES_DIR, REPORT_PATH, TIMINGS_PATH
+    RESULTS_DIR = SMOKE_DIR / "results"
+    FIGURES_DIR = SMOKE_DIR / "figures"
+    REPORT_PATH = SMOKE_DIR / "experiments_results.md"
+    TIMINGS_PATH = RESULTS_DIR / "timings.csv"
 
 
 def main() -> None:
@@ -926,6 +1032,8 @@ def main() -> None:
     np.random.seed(eda.RANDOM_STATE)
     torch.manual_seed(eda.RANDOM_STATE)
     cfg = F.load_config(CONFIG_PATH)
+    if args.smoke:
+        use_smoke_outputs()
 
     if args.exp == "regen":
         # Régénère les figures E2/E3 (biais de survie corrigé) et le rapport

@@ -1,0 +1,25 @@
+# Intégration continue : installation propre, tests, puis validation rapide de la
+# chaîne « Neural Networks » (sorties dans build/nn_smoke, jamais dans reports/).
+# Hors plateforme de référence (macOS arm64), la RF régénérée est acceptée en
+# « modèle équivalent » avec un avertissement (bloc4.check_reproduction).
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: make install
+        run: make install
+      - name: make test
+        run: make test
+      - name: make nn-smoke
+        run: make nn-smoke

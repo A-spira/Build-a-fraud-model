@@ -17,12 +17,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import platform
+import warnings
 from pathlib import Path
 from typing import Any
 
 import joblib
 import numpy as np
 import pandas as pd
+from scipy.stats import spearmanr
+from sklearn.metrics import average_precision_score
 
 import eda
 import features as F
@@ -85,7 +89,8 @@ def raw_split(cfg: dict[str, Any]) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Train (1994-95) et holdout (1996) aux colonnes BRUTES du CSV, triés.
 
     Réutilise le contrat du bloc 2 (``features``) : la sentinelle '0' des dates
-    est déjà NaN, les lignes sont triées par PolicyNumber (ordre temporel).
+    est déjà NaN, les lignes sont triées par PolicyNumber (ordre des années ;
+    pas chronologique à l'intérieur d'une année).
     """
     v2_cfg = F.load_config(path(cfg, "v2_config"))
     df = F.load_model_frame(path(cfg, "data"))
@@ -118,12 +123,62 @@ def build_rf_pipeline(cfg: dict[str, Any]):
     return M.build_pipeline(family, X.columns, v2_cfg, feature_set, best_params=best)
 
 
+# Plateforme où les scores figés de la v2 ont été produits (et où la reproduction
+# à 1e-9 est vérifiée par `make test`). Ailleurs (Linux de la CI, autre BLAS),
+# une RandomForest identique en tout point peut différer dans les derniers bits
+# des seuils de coupure, ce qui déplace quelques scores : on accepte alors un
+# modèle ÉQUIVALENT, jamais un modèle différent.
+REFERENCE_PLATFORM = ("Darwin", "arm64")
+CROSS_PLATFORM_MIN_SPEARMAN = 0.99
+CROSS_PLATFORM_MAX_PR_AUC_DIFF = 0.005
+
+
+def current_platform() -> tuple[str, str]:
+    return (platform.system(), platform.machine())
+
+
+def check_reproduction(produced: np.ndarray, committed: np.ndarray, y: np.ndarray,
+                       tol: float = 1e-9,
+                       platform_id: tuple[str, str] | None = None) -> dict[str, Any]:
+    """Compare les scores régénérés aux scores figés.
+
+    - Plateforme de référence : écart max <= ``tol`` exigé (inchangé).
+    - Ailleurs : si l'écart dépasse ``tol``, on accepte avec un AVERTISSEMENT
+      explicite à condition que le classement soit le même modèle :
+      Spearman >= 0,99 et |ΔPR-AUC| <= 0,005. Sinon : AssertionError.
+    ``y`` : cible du holdout, relue dans les scores figés (vérification seule,
+    aucune décision n'en dépend)."""
+    platform_id = platform_id or current_platform()
+    max_abs = float(np.max(np.abs(produced - committed)))
+    out = {"max_abs": max_abs, "platform": " ".join(platform_id), "mode": "exact"}
+    if max_abs <= tol:
+        return out
+    assert platform_id != REFERENCE_PLATFORM, (
+        f"RF régénérée != scores figés (écart max {max_abs:.2e} > {tol:.0e}) sur la "
+        "plateforme de référence : environnement ou données non identiques au run v2")
+    rho = float(spearmanr(produced, committed)[0])
+    d_ap = float(abs(average_precision_score(y, produced) - average_precision_score(y, committed)))
+    out.update({"mode": "tolerant", "spearman": rho, "pr_auc_diff": d_ap})
+    assert rho >= CROSS_PLATFORM_MIN_SPEARMAN and d_ap <= CROSS_PLATFORM_MAX_PR_AUC_DIFF, (
+        f"RF régénérée hors plateforme de référence ({out['platform']}) : modèle différent "
+        f"(Spearman {rho:.4f} < {CROSS_PLATFORM_MIN_SPEARMAN} ou |ΔPR-AUC| {d_ap:.4f} > "
+        f"{CROSS_PLATFORM_MAX_PR_AUC_DIFF})")
+    warnings.warn(
+        f"RF régénérée hors plateforme de référence ({out['platform']} au lieu de "
+        f"{' '.join(REFERENCE_PLATFORM)}) : écart max {max_abs:.2e} > {tol:.0e}, accepté car "
+        f"Spearman {rho:.4f} >= {CROSS_PLATFORM_MIN_SPEARMAN} et |ΔPR-AUC| {d_ap:.4f} <= "
+        f"{CROSS_PLATFORM_MAX_PR_AUC_DIFF}. Les chiffres du bloc 4 restent ceux de la "
+        "plateforme de référence.", RuntimeWarning, stacklevel=2)
+    return out
+
+
 def regenerate_rf(cfg: dict[str, Any], tol: float = 1e-9, verbose: bool = True):
     """Refit du pipeline RF sur 1994-95, sauvegarde et vérification sur 1996.
 
     Vérifie que les scores du pipeline refité reproduisent la colonne
-    ``rf__fs_basepolicy`` du holdout figé (déterminisme du pipeline déployé).
-    Lève une AssertionError si l'écart dépasse ``tol``.
+    ``rf__fs_basepolicy`` du holdout figé (déterminisme du pipeline déployé) :
+    à ``tol`` près sur la plateforme de référence, en modèle équivalent ailleurs
+    (``check_reproduction``). Lève une AssertionError sinon.
     """
     key = _retained_key(cfg)
     train, test = raw_split(cfg)
@@ -132,14 +187,12 @@ def regenerate_rf(cfg: dict[str, Any], tol: float = 1e-9, verbose: bool = True):
     pipe = build_rf_pipeline(cfg)
     pipe.fit(X, y)
 
-    # Vérification : reproduction exacte des scores figés du bloc 2.
+    # Vérification : reproduction des scores figés du bloc 2.
     produced = M.raw_scores(pipe, Xt)
-    committed = load_holdout(cfg).set_index("PolicyNumber").loc[
-        test["PolicyNumber"].to_numpy(), key].to_numpy(dtype=float)
-    max_abs = float(np.max(np.abs(produced - committed)))
-    assert max_abs <= tol, (
-        f"RF régénérée != scores figés (écart max {max_abs:.2e} > {tol:.0e}) : "
-        "environnement ou données non identiques au run v2")
+    frozen = load_holdout(cfg).set_index("PolicyNumber").loc[test["PolicyNumber"].to_numpy()]
+    committed = frozen[key].to_numpy(dtype=float)
+    check = check_reproduction(produced, committed, frozen["y"].to_numpy(), tol)
+    max_abs = check["max_abs"]
 
     out = path(cfg, "rf_pipeline")
     out.parent.mkdir(parents=True, exist_ok=True)

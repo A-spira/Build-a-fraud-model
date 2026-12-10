@@ -1,94 +1,119 @@
-# Oral — Extension Neural Networks (fiche d'une page)
+# Oral — Extension Neural Networks (fiche)
 
-Chiffres lus dans `reports/nn/results/*.csv` et `reports/v2/results/*.csv`.
-Détails dans `reports/nn/diary.md` et `notebooks/05_neural_network.ipynb`.
+Chiffres lus dans `reports/nn/results/*.csv`, `reports/v2/results/*.csv` et
+`reports/bloc4/results/*.csv`. Détails dans `reports/nn/diary.md`,
+`reports/nn/audit_results.md` et `notebooks/05_neural_network.ipynb`.
+Mise à jour du 10/12/2026, après l'audit (E5 à E7, bootstrap D).
 
 ## Message clé (2 phrases)
-Notre réseau de neurones est le **meilleur modèle en CV**, mais son avance
-reste dans le bruit : la règle du 1-SE pré-enregistrée retient la Random
-Forest, et sur 1996 les deux ne se distinguent pas. La valeur de l'extension
-est ailleurs : un entraînement **suivi et compris**, où le journal a corrigé
-une fausse conclusion (« les embeddings ne marchent pas ») et trouvé le vrai
-problème, un arrêt précoce qui se fige sur du bruit.
+Notre réseau de neurones est **au niveau des meilleurs modèles classiques,
+sans les dépasser de façon démontrée** : sur 10 ensembles, il n'est 1er en CV
+que 4 fois, il ne se distingue pas de la RF sur 1996 et il ne bat pas la règle
+métier au budget d'enquête. La valeur de l'extension est la **méthode** : un
+entraînement suivi et compris, et des conclusions contrôlées contre le bruit,
+y compris les nôtres, que l'audit a corrigées.
 
 ## 3 chiffres à retenir
-1. **0,154 contre 0,148** : PR-AUC en CV du MLP contre la RF. Sur 1996, l'écart
-   RF − MLP vaut +0,009, IC 95 % [−0,011 ; +0,026] : **non significatif**.
-2. **σ divisé par ≈ 16** : avec 10 époques de chauffe avant l'arrêt précoce,
-   l'écart-type entre seeds des embeddings passe de 0,039 à 0,002 (E3).
-3. **+0,008 (≈ 3,8 erreurs-types)** : embeddings contre one-hot à correctif
-   égal (0,137 contre 0,129 sur 1995). C'est le seul gain solide du journal.
+1. **0,147 ± 0,005** : PR-AUC en CV du MLP v2 sur 10 ensembles (de 0,139 à
+   0,155). Le run publié (0,154) est le 2e des 10 ; la RF fait 0,148 (E7).
+2. **1 fois sur 10** : avec les scores de chaque ensemble, la règle 1-SE ne
+   retient la RF qu'une fois (LR 6 fois, EBM 3 fois). Le choix de la RF tient à
+   la règle pré-enregistrée, pas à une supériorité mesurée (errata B).
+3. **−0,019 (7,5 ES)** : passer `pos_weight` de 15 à 1 dans la configuration v2
+   (E5). C'est l'inverse de la conclusion tirée de E1 sur un petit réseau.
 
-## 10 questions probables du jury
+## Questions difficiles
 
-**1. Pourquoi un réseau sur des données tabulaires ?**
-Les variables sont presque toutes catégorielles. Les embeddings apprennent une
-représentation dense de chaque modalité et partagent l'information entre
-modalités rares. Le professeur avait ouvert la v2 à toutes les familles, et on
-s'attendait à ce que les arbres restent difficiles à battre : c'est ce qu'on
-observe.
+**1. La règle du 1-SE a retenu la RF. Ce choix n'est-il pas un hasard ?**
+En partie, oui, et nous le montrons (E7). La règle compare des moyennes de
+folds avec un seul run par famille. Le MLP varie de ±0,005 selon la seed, ce
+qui change le « meilleur », donc le plus simple à moins d'un SE de lui. Nous
+ne resélectionnons pas : la règle a été écrite avant les calculs, 1996 est déjà
+lu, et aucune alternative n'est démontrablement meilleure. Sur 1996 (lu
+après coup, sans rien choisir), la RF bat même la LR, que la règle retiendrait
+6 fois sur 10 (+0,038, IC [+0,005 ; +0,074]). En v3, il faudrait plusieurs
+seeds par famille dès le pré-enregistrement.
 
-**2. Pourquoi la PR-AUC et pas l'accuracy ?**
-Il y a environ 6 % de fraudes : toujours répondre « pas fraude » donne environ
-94 % d'accuracy et zéro fraude détectée. L'outil sert à classer des sinistres
-pour enquête, et la PR-AUC mesure ce classement (son niveau de hasard est la
-prévalence).
+**2. Votre CV est-elle vraiment temporelle ?**
+Entre années, oui : 1994 précède 1995, qui précède 1996. À l'intérieur d'une
+année, non. `PolicyNumber` suit les années, pas les mois (Spearman
+mois/`PolicyNumber` ≈ 0,08), et chacun des 4 folds de 1995 couvre les 12 mois.
+La CV mesure donc en partie une performance « même période ». En vrai ordre
+chronologique, les folds auraient 115, 26, 53 et 107 fraudes : des PR-AUC à
+prévalences si différentes ne se compareraient pas directement (errata C).
 
-**3. Comment savez-vous que le réseau surapprend ?**
-E0 : la loss d'apprentissage descend jusqu'à 0,09 pendant que la loss de
-validation remonte de son creux (≈ 0,29) à 0,385 à l'époque 100. La PR-AUC
-vaut 0,69 sur le train contre 0,13 sur 1995. Mais la PR-AUC de validation
-plafonne au lieu de s'effondrer : le réseau devient sur-confiant (calibration)
-plus qu'il ne classe mal.
+**3. Pourquoi `pos_weight ≈ 15`, alors que E1 disait que 1 suffit ?**
+E1 testait un petit MLP [64] sans arrêt précoce. Même là, l'écart ne survit pas
+au bootstrap des sinistres (IC [−0,018 ; +0,003]). Dans la configuration v2,
+réseau large et lr élevé, E5 montre que `pos_weight=1` fait **perdre** 0,019 de
+PR-AUC (7,5 ES). Le prix est la calibration : les probabilités sont trop
+hautes, et le bloc 4 recalibre avant de fixer un seuil.
 
-**4. Pourquoi ne pas pondérer les fraudes (pos_weight) ?**
-E1 : pondérer ne change presque pas l'ordre des sinistres (PR-AUC 0,127 →
-0,120 avec neg/pos, soit −0,0077 à 2,5 erreurs-types : un effet faible) mais
-décale les probabilités : la probabilité moyenne passe à
-0,142 pour une prévalence d'environ 0,058, et le Brier double presque. Pour
-trier, pos_weight = 1 suffit ; pour des probabilités, il faut recalibrer.
+**4. À quoi sert `refit_full` ?**
+L'arrêt précoce a besoin d'une validation : les 15 % dernières lignes du train
+dans l'ordre de `PolicyNumber`. Avec `refit_full=True`, une fois le nombre
+d'époques choisi, on réentraîne le réseau **depuis zéro sur tout le train**
+(même seed) pendant ce nombre d'époques : la validation n'est pas perdue pour
+l'apprentissage. Le modèle final l'utilise (défaut). E0 à E4 ne l'utilisaient
+pas, d'où l'erratum du notebook : les scores viennent de réseaux réentraînés,
+pas restaurés. E6 : +0,008 de PR-AUC et moins de dispersion, mais seulement
+≈ 1,5 ES.
 
-**5. L'arrêt précoce, ce n'est pas justement le remède au surapprentissage ?**
-En principe, oui. Ici, la PR-AUC de validation (15 % de 1994, peu de fraudes)
-a un pic de bruit à l'époque 1-2, puis chute avant de monter. Avec une
-patience de 15, 2 seeds sur 5 s'arrêtent avant la remontée et gardent un
-réseau qui n'a rien appris. Le correctif est une chauffe de 10 époques.
+**5. Expliquez `_train_one` pas à pas** (`src/estimators.py`).
+1. `torch.manual_seed(seed)` : initialisation reproductible du réseau.
+2. Construction d'`EmbeddingNet`, de l'optimiseur AdamW et de
+   `BCEWithLogitsLoss(pos_weight)`.
+3. Un générateur dédié (`gen`) mélange les lignes à chaque époque : même ordre
+   des mini-batchs à seed égale.
+4. Pour chaque mini-batch : remise à zéro des gradients, perte, rétropropagation,
+   pas d'optimisation. Le suivi (`record`) lit la perte et la norme du gradient
+   avant le pas, sans tirage aléatoire.
+5. Fin d'époque, si une validation est fournie : PR-AUC de validation. Pendant
+   la chauffe (`epoch < min_epochs`), on ne sélectionne pas et on ne compte pas
+   la patience.
+6. Si le score bat le meilleur, on copie les poids et on remet la patience à 0.
+   Sinon, la patience augmente ; à 15, on s'arrête.
+7. On restaure les meilleurs poids, puis on renvoie le réseau et l'époque
+   retenue. Sans validation (refit), on entraîne exactement `epochs` époques.
 
-**6. Vous aviez vu les embeddings s'effondrer. Pourquoi les garder ?**
-Ce constat venait d'un run à **une seule seed** (42) : PR-AUC 0,050, époque
-retenue 1. Sur 5 seeds, une seule s'effondre, et le train reste bien appris
-(PR-AUC 0,40, ROC-AUC 0,81) : ce n'est donc pas un bug, c'est l'arrêt
-précoce. À correctif égal, les embeddings battent le one-hot. La leçon : ne
-jamais conclure sur une seed.
+**6. Pourquoi garder la RF déployée ?**
+Elle a été retenue par la règle pré-enregistrée. Sur 1996, aucun modèle ne la
+bat significativement. Elle est plus lisible que le réseau (SHAP, bloc 4) et se
+calibre (bloc 4). Ce qu'on ne dit plus : que sa sélection serait robuste. Elle
+dépend aussi du bruit (E7).
 
-**7. Le gain des embeddings, ce n'est pas du bruit ?**
-Le rapport automatique compare l'écart au seul σ de la référence, ce qui est
-trop généreux pour des bras instables. Nous avons recalculé l'erreur-type de
-la différence. Seul embeddings_min10 − onehot_min10 tient (+0,0077, ≈ 3,8 ES,
-deux bras stables). Les écarts d'environ 0,01 entre bras dont le σ vaut 0,03
-à 0,04 sont du bruit, et nous l'écrivons.
+**7. Pourquoi ne pas déployer la règle métier, si elle fait aussi bien ?**
+Au budget de 10 % sur 1996, elle trouve 50 fraudes, contre 42 pour le réseau et
+41 pour la RF (sur 213), et aucun écart n'est significatif (McNemar
+règle/réseau p = 0,32). C'est la **référence à battre**, et personne ne la bat.
+La règle n'utilise que deux variables (`Fault`, `BasePolicy`) : un taux de
+fraude par case. La RF classe chaque sinistre sur toutes les variables : on
+peut expliquer un sinistre précis (SHAP) et déplacer le seuil avec le budget.
+Les deux restent défendables : nous ne prétendons pas que la RF est meilleure.
 
-**8. La comparaison avec le ML classique est-elle équitable ?**
-Oui : mêmes données et même split temporel, mêmes folds de CV ancrée, même
-étage de prétraitement commun, même budget de recherche (40 itérations), même
-métrique, et règle de décision pré-enregistrée avant les calculs. 1996 a été
-lu une seule fois, avec le même bootstrap apparié pour tous les modèles.
-L'arrêt précoce du réseau n'utilise que la fin de **son** train.
+**8. Comment savez-vous que le réseau surapprend ?**
+E0 : PR-AUC 0,69 sur le train contre 0,13 sur 1995, et la loss de validation
+remonte pendant que celle du train baisse. Mais la PR-AUC de validation
+plafonne : le réseau devient sur-confiant plus qu'il ne classe mal. E6 : la
+remontée croît avec la capacité et le learning rate, et persiste avec
+`pos_weight=1`.
 
-**9. Pourquoi ne pas déployer le réseau, s'il est premier en CV ?**
-Il est dans 1 SE de la RF (écart 0,006 pour un SE de 0,014), et la règle
-pré-enregistrée choisit alors le plus simple. Sur 1996, il ne se distingue pas
-de la RF, et il est opaque : note d'interprétabilité minimale dans la matrice
-de décision, où il arrive 2e derrière la règle métier. Il reste le
-**challenger** du bloc 4.
+**9. Le gain des embeddings, ce n'est pas du bruit ?**
+Si, peut-être. +0,0077 contre le one-hot : l'IC sur les seeds seules exclut 0,
+mais en rééchantillonnant aussi les sinistres de 1995 il vaut [−0,001 ; +0,019]
+et contient 0. Nous écrivions « seul gain solide » ; c'est révisé dans le
+journal. Nous gardons les embeddings parce qu'ils ne sont pas pires et qu'ils
+font déjà partie de v2, pas parce qu'ils seraient démontrés meilleurs.
 
-**10. Pourquoi le modèle final utilise pos_weight ≈ 15 alors que E1 conclut 1 ?**
-Les expériences sont un **diagnostic** fait après le gel du protocole v2 et la
-lecture de 1996. Changer le modèle maintenant serait une re-sélection a
-posteriori sur le holdout. L'effet sur le classement est faible (−0,0077 à
-2,5 erreurs-types en E1) : c'est surtout la calibration qui souffre. Or le
-bloc 4 recalibre les probabilités (isotonique) du modèle déployé avant de
-fixer le seuil, et ferait de même pour le réseau s'il était choisi.
-pos_weight = 1 et la chauffe `min_epochs = 10` sont des pistes pour une v3,
-avec un nouveau holdout. En attendant, la moyenne de 5 réseaux du MLP v2
-amortit le risque d'arrêt précoce (E4 : 0,128 malgré deux membres effondrés).
+**10. La configuration recommandée par votre journal, l'avez-vous testée ?**
+Pas avant l'audit : c'était une déduction. Testée en E5, elle fait 0,1325
+contre 0,1472 pour v2 (−0,015, 5 ES). La chauffe n'apporte rien quand on moyenne
+5 réseaux, et `pos_weight=1` nuit. Leçon : il faut tester une configuration
+entière, pas additionner des ingrédients testés ailleurs.
+
+**11. La comparaison avec le ML classique est-elle équitable ?**
+Mêmes données, mêmes folds de CV ancrée, même étage de prétraitement commun,
+même budget de recherche (40 itérations), même métrique et même règle
+pré-enregistrée. 1996 a été lu une fois par version du protocole : c'est un
+holdout non vierge en v2, ce que nous déclarons. Limite reconnue : un seul run
+par famille en CV (E7).

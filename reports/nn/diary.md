@@ -9,6 +9,31 @@
 > (`git show e872fcc:reports/nn/results/E3_summary.csv`).
 > Aucun chiffre ne vient de 1996 : apprentissage sur 1994, évaluation sur 1995
 > (split « pseudo »), confirmation finale en CV ancrée ≤ 1995.
+> Audit (E5 à E7, bootstrap D) : `reports/nn/audit_results.md`, protocole
+> pré-enregistré dans `reports/nn/preregistration.md`.
+
+## Résumé (une page)
+
+> Mis à jour le 10/12/2026 après l'audit (E5 à E7, bootstrap D). Les sections
+> E0 à E4 gardent leurs conclusions d'origine ; quand l'audit les invalide, une
+> note **Révision** datée le dit sur place.
+
+| exp. | question | résultat (source) | décision |
+|---|---|---|---|
+| E0 | Le MLP de départ surapprend-il ? | Oui : PR-AUC train 0,69 contre 0,13 en 1995 ; la loss de validation remonte, le classement plafonne (`E0_summary.csv`) | Surveiller la PR-AUC, pas la loss, pour arrêter |
+| E1 | `pos_weight` aide-t-il à classer ? | Petit MLP [64] : −0,0077 avec neg/pos, IC seeds + sinistres [−0,018 ; +0,003] ; calibration très dégradée (`E1_summary.csv`, `bootstrap_D.csv`) | **Révisé par E5** : dans la config v2, `pos_weight=1` coûte −0,019 (7,5 ES). On garde ≈ 15 |
+| E2 | La régularisation aide-t-elle ? | L'arrêt précoce sur la PR-AUC fige 2 seeds sur 5 à l'époque 1-2 ; dropout et weight decay sans effet mesurable (`E2_summary.csv`) | Diagnostic : critère d'arrêt bruité |
+| E3 | One-hot ou embeddings ? | Chauffe de 10 époques : σ divisé par ≈ 8 à 16 ; embeddings +0,0077, IC seeds [+0,004 ; +0,011] mais IC seeds + sinistres [−0,001 ; +0,019] (`E3_summary.csv`, `bootstrap_D.csv`) | Embeddings gardés (pas pire, déjà en v2), **gain non démontré** |
+| E4 | 1 réseau ou moyenne de 5 ? | La moyenne de 5 atteint 0,128 malgré 2 membres effondrés (`E4_summary.csv`) | Moyenne de 5 réseaux (assurance) |
+| E5 | La config recommandée ou ses ingrédients battent-ils v2 en CV ? | Non. v2 0,1472 ± 0,0040 (5 ensembles) ; chauffe −0,001 (0,4 ES) ; `pos_weight=1` −0,019 (7,5 ES) ; config recommandée −0,015 (5,0 ES) (`E5_summary.csv`) | **On garde v2** (règle pré-enregistrée) |
+| E6 | D'où vient la remontée ×8 de la loss du modèle final ? | Elle croît avec la capacité (×2,8 pour [16], ×5,5 pour [256, 128]) et le learning rate ; elle persiste avec `pos_weight=1` (×4,6) (`E6_summary.csv`) | Sur-confiance d'un réseau large ; sans effet sur le classement |
+| E7 | « MLP 1er en CV » est-il robuste ? | Non. 10 ensembles : 0,1469 ± 0,0052 (de 0,139 à 0,155) ; 1er 4 fois sur 10 ; la règle 1-SE retient LR 6, EBM 3, RF 1 (`E7_selection.csv`) | Errata B ; **pas de resélection** |
+| métier | Le réseau bat-il la règle métier au budget de 10 % ? | Non : 42 fraudes contre 50 (sur 213), McNemar p = 0,32 (bloc 4, 1996, post-hoc) | La RF déployée et la règle métier restent la référence |
+
+**En une phrase.** Le réseau est au niveau des meilleurs modèles classiques,
+sans les dépasser de façon démontrée. Le journal montre surtout pourquoi son
+entraînement est fragile et quels résultats ne survivent pas à un contrôle
+du bruit.
 
 ## Cadre commun
 
@@ -23,15 +48,22 @@
 - **Une seule chose change par expérience.** Le MLP de départ (E0) : une couche
   cachée [64], ReLU, AdamW, lr 1e-3, batch 256, pos_weight 1, ni dropout ni
   weight decay, 100 époques fixes. La validation interne pour l'arrêt précoce
-  est la fin temporelle du train (15 % de 1994).
-- **Bruit.** Chaque bras = 5 runs indépendants (seeds 0 à 4). Le rapport
-  auto-généré (`experiments_results.md`) déclare un « effet » si l'écart
-  dépasse l'écart-type **de la référence seule**. Ce critère est trop généreux
-  quand le bras comparé est lui-même instable. Dans ce journal, j'ajoute donc
-  l'erreur-type de la différence de deux moyennes,
-  `ES = sqrt(σa²/5 + σb²/5)`, calculée depuis les colonnes
-  `test_pr_auc_std` et `n_runs` des CSV, et je ne parle d'effet solide que si
-  |Δ| dépasse environ 2 ES.
+  est formée des 15 % dernières lignes de 1994 dans l'ordre de `PolicyNumber`,
+  qui n'est pas chronologique à l'intérieur d'une année.
+  *Révision (10/12/2026, audit, constat C).* J'écrivais « la fin temporelle du
+  train ». C'est faux : `PolicyNumber` suit les années, pas les mois (Spearman
+  mois/`PolicyNumber` 0,08 en 1994), et ces 15 % couvrent les 12 mois de 1994.
+  Voir `reports/errata.md`.
+- **Bruit.** Chaque bras = 5 runs indépendants (seeds 0 à 4). Un écart n'est
+  un effet que s'il dépasse 2 erreurs-types de la différence de deux moyennes,
+  `ES = sqrt(σa²/5 + σb²/5)`. C'est le critère du journal ; le rapport
+  auto-généré l'applique aussi depuis le commit `e3c7519`. Avant, il comparait
+  l'écart au seul écart-type de la référence, un critère trop généreux.
+  *Révision (10/12/2026, audit, constat D).* Cet ES ne mesure que le bruit
+  d'**initialisation** (5 seeds sur un même 1995). Il ignore l'incertitude
+  d'**échantillonnage** des ~300 fraudes de 1995. Le bootstrap D
+  (`bootstrap_D.csv`) rééchantillonne aussi les sinistres : voir la section
+  « Audit » et la révision de E3.
 
 ---
 
@@ -113,6 +145,15 @@ explose d'ailleurs avec neg/pos, pour la même raison. Pour un triage par
 classement, **pos_weight = 1 suffit**. Si l'on veut des probabilités, il faut
 recalibrer, comme le fait le bloc 4.
 
+> **Révision (10/12/2026, audit : bootstrap D et E5).** Deux nuances.
+> (1) En rééchantillonnant aussi les sinistres de 1995, l'IC à 95 % de l'écart
+> neg/pos − 1 devient [−0,0183 ; +0,0028] : il contient 0. L'« effet faible à
+> 2,5 ES » ne tient pas. (2) Surtout, cette conclusion valait pour un **petit
+> MLP** ([64], lr 1e-3, sans arrêt précoce). Dans la configuration v2 (E5),
+> passer de `pos_weight≈15` à 1 fait **baisser** la PR-AUC en CV de 0,019
+> (7,5 ES). « pos_weight = 1 suffit » n'est donc **pas** une règle générale. La
+> conclusion sur la calibration, elle, reste vraie.
+
 ---
 
 ## E2 — Régularisation : arrêt précoce, dropout, weight decay
@@ -162,18 +203,14 @@ weight decay ne changent rien (+0,0002 à chaque ajout, pour un ES ≈ 0,021) :
 on ne peut pas juger un régulariseur tant que l'arrêt précoce fige le réseau
 au hasard.
 
-**À propos de la figure** `E2.png` : ses courbes moyennes ne sont calculées
-qu'avec les seeds **encore en cours**. Après l'époque 17, les deux runs
-effondrés sortent de la moyenne (5 runs jusqu'à l'époque 16, 3 de l'époque 18
-à 47, 1 seul après l'époque 61), et la courbe finit vers 0,135. Le notebook 05
-(section 3) redessine E2 et E3 depuis les `*_history.csv` : une ligne par seed,
-et une moyenne où chaque run arrêté garde sa valeur à l'époque retenue
-jusqu'à la fin. La courbe du bras avec arrêt précoce finit alors à 0,129, la
-moyenne des 5 réseaux réellement retenus. Elle reste au-dessus du tableau
-(0,103), parce qu'elle est mesurée sur la validation interne de 1994, celle
-qui a servi à choisir l'époque (donc optimiste), alors que le tableau est
-mesuré sur 1995. Cet écart vaut 0,025 avec arrêt précoce contre 0,007 pour le
-starter : c'est lui-même un symptôme de l'arrêt sur un pic de bruit.
+**À propos de la figure** `E2.png`. La première version moyennait les seules
+seeds encore en cours, ce qui faisait sortir de la moyenne les runs arrêtés tôt
+(biais de survie). C'est corrigé depuis le commit `e3c7519` : une ligne par
+seed, et une moyenne où chaque run arrêté garde sa valeur retenue. La courbe du
+bras avec arrêt précoce finit alors à 0,129, au-dessus du tableau (0,103),
+parce qu'elle est mesurée sur la validation interne qui a servi à choisir
+l'époque. L'écart vaut 0,025 avec arrêt précoce contre 0,007 pour le starter :
+c'est lui-même un symptôme de l'arrêt sur un pic de bruit.
 
 ---
 
@@ -237,6 +274,15 @@ Comparaisons (Δ PR-AUC, ES de la différence) :
    écarts « effet » du rapport auto-généré ne tiennent pas : avec un σ de
    0,034 à 0,042, un écart de l'ordre de 0,01 reste du bruit. Je l'écris tel
    quel plutôt que de suivre le verdict automatique.
+
+   > **Révision (10/12/2026, audit : bootstrap D).** Les 3,8 ES ne
+   > mesuraient que le bruit d'initialisation (5 seeds, sinistres fixés).
+   > Bootstrap sur les seeds **et** les sinistres de 1995 (B = 2000,
+   > `bootstrap_D.csv`) : IC à 95 % [−0,0007 ; +0,0185], qui **contient 0**.
+   > L'IC sur les seeds seules, [+0,0041 ; +0,0113], excluait 0. Le gain des
+   > embeddings est donc **probable, mais pas démontré** : ce n'est plus un
+   > « gain solide ». Le journal ne compte plus aucun gain de PR-AUC solide sur
+   > 1995.
 4. **Arrêter sur la loss de validation n'est pas le bon correctif pour le
    classement.** Les époques retenues (minimum de la loss de validation) sont
    plus précoces : 38, 3, 30, 21 et 2. Deux raisons à cela. D'abord, la loss
@@ -285,6 +331,11 @@ réseaux atteint 0,1278, le niveau des bras stables (onehot_min10 :
 d'**assurance** contre une mauvaise seed. Elle explique pourquoi le MLP v2, qui
 utilise un arrêt précoce naïf mais 5 seeds, a pu se classer 1er en CV.
 
+> **Révision (10/12/2026, audit : E7).** « 1er en CV » valait pour le run
+> publié (seed 42 : 0,1537). Sur 10 ensembles v2, la moyenne est 0,1469 ±
+> 0,0052 (de 0,139 à 0,155), et le MLP n'est 1er que 4 fois sur 10. La moyenne
+> de 5 réseaux réduit la variance, mais ne la supprime pas.
+
 **Les courbes de `E4.png` sont identiques par construction.** L'historique de
 l'ensemble est celui de ses 5 membres, qui sont exactement les 5 runs du bras
 « 1 réseau ». La figure ne peut donc rien montrer : l'effet de la moyenne **ne
@@ -321,57 +372,193 @@ pos_weight ≈ 15 : la loss de validation atteint son minimum dès les époques 
 à 9, puis remonte jusqu'à 8 fois ce minimum, alors que la PR-AUC de validation
 oscille sans suivre la loss.
 
+> **Révision (10/12/2026, audit : constats F et G).** (1) Le modèle final a
+> `refit_full=True` (défaut de l'estimateur, absent de `best_params.json`) :
+> ses scores viennent de 5 réseaux **réentraînés sur tout le train** pendant leur
+> nombre d'époques retenu, pas des réseaux restaurés. E0 à E4 tournaient avec
+> `refit_full=False`, une couche [64] et lr 1e-3. Leurs leçons portent donc sur
+> l'arrêt précoce, pas directement sur la configuration v2. (2) J'attribuais la
+> remontée de la loss à `pos_weight≈15`. E6 montre qu'elle persiste avec
+> `pos_weight=1` (×4,6 en médiane contre ×5,5) et qu'elle croît surtout avec la
+> capacité et le learning rate. Le maximum mesuré dans `final_history.csv` est
+> ×8,1 (médiane ×3,8, minimum de la loss aux époques 1 à 9).
+
 ---
 
-## Configuration finale et justification
+## Audit — E5, E6, E7 et bootstrap D (10/12/2026)
 
-Deux niveaux à ne pas confondre.
+Protocole écrit et commité **avant** les calculs (`preregistration.md`, puis
+addendum E6) ; chiffres dans `audit_results.md` et `reports/nn/results/E5_*`,
+`E6_*`, `E7_*` et `bootstrap_D.csv`. Résultats **confirmatoires** : un audit
+indépendant avait déjà produit des pilotes, sur Linux et avec d'autres seeds.
+Nos chiffres sont proches des siens, sans être identiques.
 
-**1. Le modèle comparé au ML classique reste le MLP v2, inchangé.** Le
-protocole v2 a été gelé (commit `29d1e28`) puis évalué une seule fois sur 1996.
-Changer le réseau après avoir vu 1996 reviendrait à resélectionner sur le
-holdout. Le MLP de la comparaison est donc celui de `best_params.json`, en CV
-ancrée et sur 1996, comme les 10 autres familles.
+### Bootstrap D — les écarts de E1 et E3 survivent-ils au bruit d'échantillonnage ?
 
-C'est pourquoi il garde pos_weight ≈ 15 alors que E1 conclut que 1 suffit. Les
-expériences sont un **diagnostic** fait après le gel du protocole et la lecture
-de 1996 : y adapter le modèle serait une re-sélection a posteriori. L'effet de
-pos_weight sur le classement est d'ailleurs faible (−0,0077 à 2,5 ES en E1) ;
-c'est surtout la calibration qui souffre. Or le bloc 4 recalibre
-(isotonique) le modèle déployé avant de fixer le seuil, et ferait de même pour
-le réseau s'il était choisi. pos_weight = 1 et `min_epochs = 10` sont des
-pistes pour une v3.
+**Observation.** L'ES utilisée en E1 à E3 ne contient que le bruit des 5 seeds ;
+1995 ne compte qu'environ 300 fraudes.
+**Hypothèse.** Avec ce bruit ajouté, les petits écarts (≈ 0,008) ne sont plus
+distinguables de 0.
+**Action.** B = 2000 tirages, sinistres de 1995 (stratifiés, appariés entre bras)
+et seeds rééchantillonnés, à partir des probabilités sauvegardées par run.
+**Résultat** (`bootstrap_D.csv`).
 
-**2. La configuration recommandée par le journal.** Elle sert de piste pour
-une prochaine itération du protocole :
+| écart | Δ | IC seeds seules | IC seeds + sinistres |
+|---|---|---|---|
+| embeddings_min10 − onehot_min10 (E3) | +0,0077 | [+0,0041 ; +0,0113] | [−0,0007 ; +0,0185] |
+| neg/pos − pos_weight=1 (E1) | −0,0077 | [−0,0127 ; −0,0020] | [−0,0183 ; +0,0028] |
+| sqrt(neg/pos) − pos_weight=1 (E1) | −0,0055 | [−0,0105 ; +0,0003] | [−0,0150 ; +0,0038] |
 
-| choix | valeur | justification (expérience) |
+**Conclusion.** Aucun de ces écarts n'est démontré une fois le bruit
+d'échantillonnage pris en compte. La formulation « seul gain solide » est
+retirée (révision de E3).
+
+### E5 — la configuration recommandée bat-elle v2 ?
+
+**Observation.** La configuration recommandée par ce journal (embeddings, [64],
+lr 1e-3, `pos_weight=1`, chauffe 10) n'avait jamais été entraînée : ses
+ingrédients avaient été testés un par un, sur un petit MLP.
+**Hypothèse.** Si les leçons de E1 à E3 se transfèrent, la chauffe et
+`pos_weight=1` devraient aider v2, ou au moins ne pas lui nuire.
+**Action.** CV ancrée ≤ 1995, 5 bras × 5 ensembles de 5 réseaux,
+`refit_full=True`. Plan 2×2 (chauffe × `pos_weight`), plus la configuration
+recommandée. Règle : on remplace v2 seulement si un bras le dépasse de plus de
+2 ES.
+**Résultat** (`E5_summary.csv`, `E5_factorial.csv`).
+
+| bras | PR-AUC CV (5 ensembles) | Δ vs v2 | ES | verdict |
+|---|---|---|---|---|
+| v2 | 0,1472 ± 0,0040 (0,1440 à 0,1537) | — | — | référence |
+| v2 + chauffe 10 | 0,1462 ± 0,0035 | −0,0010 | 0,0024 | bruit (0,4 ES) |
+| v2 + `pos_weight=1` | 0,1285 ± 0,0038 | −0,0187 | 0,0025 | sous v2 (7,5 ES) |
+| v2 + les deux | 0,1300 ± 0,0049 | −0,0172 | 0,0028 | sous v2 (6,1 ES) |
+| config recommandée | 0,1325 ± 0,0052 | −0,0146 | 0,0029 | sous v2 (5,0 ES) |
+
+Plan 2×2 : effet principal de la chauffe +0,0002 (0,1 ES) ; de `pos_weight=1`
+−0,0175 (9,5 ES) ; interaction +0,0025 (0,7 ES). La seed 42 du bras v2 redonne
+exactement les PR-AUC par fold publiées (0,1537, contrôlé par un test) : c'est
+**le meilleur des 5 ensembles**.
+
+**Conclusion.** **On garde v2.** Deux leçons du journal ne se transfèrent pas à
+la configuration v2. (1) La **chauffe** ne sert à rien quand on moyenne 5
+réseaux larges, réentraînés sur tout le train : la moyenne absorbe déjà les
+réseaux figés tôt. (2) **`pos_weight≈15` aide nettement** le réseau large, à
+lr élevé, alors qu'il était neutre ou nuisible sur le petit MLP de E1. Une
+explication plausible, non testée : la pondération augmente le poids des
+quelques centaines de fraudes du train dans chaque pas de gradient. Biais
+connu : les hyperparamètres de v2 ont été choisis **avec** `pos_weight` sur ces
+mêmes folds, ce qui avantage v2 face à toute variante. Ce biais n'est pas
+chiffrable ici. Aucun bras n'est une piste v3.
+
+### E6 — learning rate, capacité et refit : d'où vient la remontée de la loss ?
+
+**Observation.** La loss de validation du modèle final remonte jusqu'à ×8,1
+son minimum (`final_history.csv`). Learning rate et capacité n'avaient jamais
+été étudiés.
+**Hypothèse** (pré-enregistrée). La remontée vient surtout de `pos_weight≈15`
+et du learning rate élevé, pas de la capacité.
+**Action.** Split 1994 → 1995 ; un facteur à la fois autour de v2 ; 5 réseaux
+seuls par bras, suivis époque par époque (`figures/E6.png`).
+**Résultat** (`E6_summary.csv`, médianes sur les 5 réseaux).
+
+| bras | PR-AUC 1995 | remontée de la loss (finale / min) | époque retenue |
+|---|---|---|---|
+| v2 ([256, 128], lr 0,0066, `pos_weight≈15`, refit) | 0,1330 ± 0,0038 | ×5,5 | 11 |
+| lr 3e-4 / 1e-3 / 3e-3 | 0,1262 / 0,1276 / 0,1275 | ×2,2 / ×5,9 / ×6,6 | 40 / 31 / 14 |
+| couches [16] / [64] / [128, 64] | 0,1309 / 0,1342 / 0,1330 | ×2,8 / ×3,5 / ×5,4 | 25 / 12 / 20 |
+| `refit_full=False` | 0,1251 ± 0,0111 | ×5,5 (même phase de validation) | 11 |
+| `pos_weight=1` | 0,1283 ± 0,0088 | ×4,6 | 16 |
+
+**Conclusion.** L'hypothèse est **en partie réfutée** : avec `pos_weight=1`, la
+loss remonte presque autant (×4,6) ; elle est seulement plus basse en niveau.
+La remontée croît avec la **capacité** (×2,8 → ×5,5) et le **learning rate**.
+Un réseau large, à lr élevé, mémorise vite le train : il devient sur-confiant
+et la loss pondérée l'amplifie. Le **classement**, lui, ne bouge presque pas
+(PR-AUC de 0,125 à 0,134 dans tous les bras, écarts sous 2 ES). C'est la leçon
+de E0 à plus grande échelle : la loss mesure la calibration, la PR-AUC le
+classement. La norme des gradients reste bornée (aucune explosion). Le
+**refit sur tout le train** donne +0,008 et moins de dispersion (σ 0,004
+contre 0,011), un effet plausible mais non démontré (≈ 1,5 ES).
+
+### E7 — « MLP 1er en CV » est-il robuste ?
+
+**Observation.** Le MLP v2 était « meilleur en CV » avec un seul run (seed 42),
+et la règle 1-SE a retenu la RF par rapport à lui.
+**Hypothèse.** Ce classement dépend de la seed, et la sélection aussi.
+**Action.** 10 ensembles v2 en CV (les 5 de E5 et 5 nouveaux), puis la règle v2
+(`evaluate.select_on_cv`) rejouée avec les scores de chaque ensemble ; les
+autres familles gardent leur run v2.
+**Résultat** (`E7_selection.csv`). PR-AUC CV du MLP : 0,1469 ± 0,0052 (de
+0,1392 à 0,1550) ; la seed 42 (0,1537) est 2e sur 10 ; RF v2 : 0,1477. Le MLP
+est 1er 4 fois sur 10. Modèle retenu : régression logistique 6 fois, EBM 3
+fois, RF **1 fois** (seed 42).
+**Conclusion.** Le classement « MLP 1er » et le choix de la RF dépendent d'un
+tirage. Un MLP typique est au niveau de la RF, pas au-dessus. La sélection
+v2 reste celle du protocole, et on **ne resélectionne pas** : c'est documenté
+dans `reports/errata.md` (constat B). Limite : seul le MLP varie ici ; la
+variance des autres familles n'est pas mesurée (prévu, reporté).
+
+### Lecture métier (bloc 4, 1996, post-hoc)
+
+Au budget opérationnel de 10 % (`reports/bloc4/results/threshold_decisions.csv`),
+sur 213 fraudes en 1996 : règle métier 50, réseau 42, RF 41. Coût au ratio 10:1
+(`10 × FN + FP`) : 1 989 pour la règle, 2 077 pour le réseau, 2 088 pour la RF.
+McNemar règle/réseau : p = 0,32. Le bootstrap apparié **post-hoc, hors protocole**
+(notebook 05, section 6 bis) donne une PR-AUC réseau − règle de +0,023, IC
+[−0,002 ; +0,062], non significative. **Le réseau ne bat pas la règle métier au
+budget opérationnel.**
+
+---
+
+## Configuration finale
+
+**Le MLP comparé au ML classique reste le MLP v2, inchangé** (`best_params.json`,
+seed 42). Le protocole v2 a été gelé (commit `29d1e28`), puis 1996 a été lu une
+fois pour cette version du protocole (holdout non vierge, déjà lu en v1).
+Changer le réseau maintenant serait une resélection a posteriori. Chaque choix
+de cette configuration, et ce qui le soutient :
+
+| choix (MLP v2) | valeur | ce qui le soutient |
 |---|---|---|
-| représentation des catégories | **embeddings** | +0,0077 face au one-hot à correctif égal, seul gain solide (E3) |
-| arrêt précoce | PR-AUC de validation, **chauffe de 10 époques**, patience 15 | sans chauffe, 1 à 2 runs sur 5 figés à l'époque 1 ou 2 (E2, E3) ; σ divisé par ≈ 8 à 16 (E3) |
-| critère d'arrêt | PR-AUC, pas la loss | la loss arrête trop tôt pour le classement (E0, E3) |
-| pos_weight | **1** | pondérer ne gagne rien en PR-AUC et dégrade fortement la calibration (E1) |
-| dropout / weight decay | 0,3 / 1e-4 (sans effet mesurable) | effet nul face au bruit (E2) ; conservés comme régularisation légère |
-| nombre de réseaux | **moyenne de 5** | assurance contre une mauvaise seed (E4) |
+| représentation des catégories | embeddings, dimension ≤ 8 | recherche v2 ; E3 : +0,0077 contre le one-hot, mais IC seeds + sinistres [−0,001 ; +0,019] → **non démontré** |
+| architecture | [256, 128], dropout 0,42 | recherche v2 ; E6 : la capacité ne change pas la PR-AUC (0,131 à 0,134), elle accroît la sur-confiance → **aucune expérience ne la préfère** |
+| learning rate | 0,0066 | recherche v2 ; E6 : le meilleur des 4 lr testés, mais à moins de 2 ES |
+| `pos_weight` | ≈ 15 | **E5** : `pos_weight=1` coûte −0,019 (7,5 ES) dans cette configuration (E1, sur un petit MLP, disait l'inverse) |
+| arrêt précoce | PR-AUC de validation, patience 15, **sans chauffe** | **E5** : la chauffe n'apporte rien (−0,001, 0,4 ES) une fois 5 réseaux moyennés ; E0 et E3 : la loss arrête trop tôt pour le classement |
+| `refit_full` | oui | E6 : +0,008 et moins de dispersion, mais ≈ 1,5 ES → **plausible, non démontré** |
+| nombre de réseaux | moyenne de 5 | E4 (assurance contre une seed effondrée) ; E7 : il reste ±0,005 entre ensembles |
+| weight decay, batch | 0,00105, 128 | recherche v2 seule ; **aucune expérience du journal** ; E2 : dropout et weight decay sans effet mesurable sur le petit MLP |
 
-**Ce qui n'a pas été mesuré.** Chaque ingrédient de cette configuration a été
-testé séparément (embeddings et chauffe en E3, moyenne de 5 réseaux en E4),
-jamais ensemble, et pos_weight = 1 n'a pas été croisé avec eux. On ne peut
-donc pas dire si leurs effets s'additionnent, ni quel serait le niveau de
-cette configuration : c'est une hypothèse, pas un résultat. Sa validation se
-ferait dans un protocole v3, avec la CV ancrée et un nouveau holdout, puisque
-1996 est déjà consommé.
+**Configuration recommandée avant l'audit.** Ce journal recommandait,
+comme piste v3 : embeddings, [64], lr 1e-3, dropout 0,3, weight decay 1e-4,
+`pos_weight=1`, chauffe 10, moyenne de 5. Elle reposait sur E1, E3 et E4.
+> **Révision (10/12/2026, audit : E5).** Cette configuration n'avait **jamais
+> été entraînée** : je l'avais déduite d'expériences faites sur un autre réseau.
+> Entraînée en CV (E5), elle fait 0,1325, contre 0,1472 pour v2 (−0,015, 5 ES).
+> Ce n'est pas une piste v3. Leçon : un ingrédient testé seul sur un petit
+> réseau ne se transfère pas forcément à une autre configuration.
 
-**Autres limites de mesure.** Les CSV de synthèse ne gardent que la moyenne et
-l'écart-type de chaque bras, pas la PR-AUC de chaque seed. On ne peut donc pas
-faire de test apparié (même seed, deux bras) : l'erreur-type ES suppose des
-bras indépendants. Elle est conservatrice si une même seed rapproche les deux
-bras, mais on ne peut pas le vérifier. Enfin, la durée d'entraînement n'a pas
-été chronométrée : le surcoût du réseau face aux arbres n'est chiffré qu'en
-latence d'inférence (`reports/v2/results/latency.csv`).
+**Limites.**
+- La CV ancrée n'est temporelle qu'entre 1994 et 1995 : à l'intérieur de 1995,
+  les folds suivent `PolicyNumber`, pas le calendrier (`reports/errata.md`, C).
+  La CV en vrai ordre chronologique (E7c) est reportée.
+- Les autres familles n'ont qu'un run en CV : leur variance n'est pas mesurée
+  (E7b fait varier le seul MLP).
+- Déterminisme : deux exécutions complètes de E5, E6, E7 et du bootstrap
+  donnent des CSV identiques à l'octet près (`make nn-audit-determinism`, durées
+  exclues), sur la même machine. La relance de E0 à E4 reproduit les CSV
+  d'origine, et la seed 42 de E5 reproduit la CV v2 publiée. Sur une autre
+  machine, seuls les ordres de grandeur sont attendus (cf. constat I, RF).
+- Durées (`timings.csv`, macOS arm64, 6 processus en parallèle) : un fit
+  d'ensemble v2 (5 réseaux et refit) prend environ 37 s par fold en médiane.
+  Une CV v2 complète demande donc environ 2,5 min. Les autres familles n'ont
+  pas été chronométrées, donc le surcoût du réseau à l'entraînement n'est pas
+  chiffré. La latence d'inférence est dans
+  `reports/v2/results/latency.csv`.
 
 **Message.** Le réseau n'est pas meilleur que le ML classique de façon
-démontrée (voir `notebooks/05_neural_network.ipynb`, section 6). Le journal
-montre en revanche **pourquoi** il est fragile (arrêt précoce sur une petite
-validation bruitée), **comment** le stabiliser (chauffe, moyenne de seeds) et
-**ce qu'il ne faut pas conclure** d'un run à seed unique.
+démontrée : il est au niveau des meilleurs en CV (E7), ne se distingue pas de
+la RF sur 1996, et ne bat pas la règle métier au budget opérationnel. Ce
+journal en tire surtout une **méthode** : plusieurs seeds avant de conclure,
+un IC qui inclut le bruit d'échantillonnage, et tester une configuration
+entière plutôt qu'en déduire le niveau de ses ingrédients.

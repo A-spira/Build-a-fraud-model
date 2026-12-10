@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import bloc4
 import evaluate as E
 import models as M
 
@@ -109,3 +110,40 @@ def test_difference_interval_and_checks(synthetic_holdout, cfg):
     checks = E.holdout_checks(diffs, "good", rule)
     assert checks["beats_baselines"] == {"weak": True, "good_copy": False}
     assert not checks["beats_all_baselines"] and checks["reselected"] is False
+
+
+# --------------------------------------------------------------------------- #
+# Audit (constat I) : vérification de la RF régénérée selon la plateforme
+# --------------------------------------------------------------------------- #
+def _scores(seed=0, n=2000):
+    rng = np.random.default_rng(seed)
+    y = (rng.random(n) < 0.06).astype(int)
+    s = np.clip(0.3 * y + rng.random(n) * 0.7, 0, 1)
+    return y, s
+
+
+def test_rf_check_exact_branch():
+    y, s = _scores()
+    out = bloc4.check_reproduction(s, s.copy(), y, 1e-9, bloc4.REFERENCE_PLATFORM)
+    assert out["mode"] == "exact" and out["max_abs"] == 0.0
+
+
+def test_rf_check_reference_platform_stays_strict():
+    y, s = _scores()
+    with pytest.raises(AssertionError, match="plateforme de référence"):
+        bloc4.check_reproduction(s + 1e-6, s, y, 1e-9, bloc4.REFERENCE_PLATFORM)
+
+
+def test_rf_check_other_platform_accepts_equivalent_model_with_warning():
+    y, s = _scores()
+    noisy = s + np.random.default_rng(1).normal(0, 0.003, len(s))
+    with pytest.warns(RuntimeWarning, match="hors plateforme de référence"):
+        out = bloc4.check_reproduction(noisy, s, y, 1e-9, ("Linux", "x86_64"))
+    assert out["mode"] == "tolerant" and out["spearman"] >= 0.99
+
+
+def test_rf_check_other_platform_rejects_different_model():
+    y, s = _scores()
+    other = np.random.default_rng(2).permutation(s)          # même distribution, autre ordre
+    with pytest.raises(AssertionError, match="modèle différent"):
+        bloc4.check_reproduction(other, s, y, 1e-9, ("Linux", "x86_64"))

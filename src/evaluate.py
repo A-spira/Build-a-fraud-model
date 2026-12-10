@@ -171,7 +171,8 @@ def describe_folds(X: pd.DataFrame, y: pd.Series, splitter: Any,
                    cfg: dict[str, Any]) -> pd.DataFrame:
     """Taille, nombre de fraudes et bornes temporelles de chaque fold.
 
-    Vérifie l'ordre temporel et le minimum de fraudes par fold de validation.
+    Vérifie l'ordre des folds (PolicyNumber : chronologique entre années, pas à
+    l'intérieur d'une année) et le minimum de fraudes par fold de validation.
     """
     order_col = cfg["split"]["order_col"]
     rows = []
@@ -396,7 +397,7 @@ def plot_fold_scores(cv_folds: pd.DataFrame, metric: str, keys: list[str],
         ax.plot(sub["fold"], sub[metric], marker="o", markersize=6,
                 **_series_style(key, styles, model_label(key)))
     ax.set_xticks(sorted(cv_folds["fold"].unique()))
-    ax.set_xlabel("Fold de validation (ordre temporel)")
+    ax.set_xlabel("Fold de validation (ordre de PolicyNumber)")
     ax.set_ylabel(metric_label(metric))
     ax.set_title(title, fontsize=11, loc="left")
     _style_axes(ax)
