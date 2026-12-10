@@ -24,7 +24,7 @@ CONFIG_B4 := configs/bloc4.yaml
         holdout-v2 report-v2 determinism-v2 night-v2 decision-v2 \
         rf-pipeline calibrate threshold diagnostic slices explain decision-bloc4 \
         determinism-bloc4 serve test-api nn-experiments nn-smoke nn-notebook \
-        nn-audit nn-e5 nn-e6 nn-e7 nn-bootstrap nn-audit-smoke
+        nn-audit nn-e5 nn-e6 nn-e7 nn-bootstrap nn-audit-smoke nn-audit-determinism
 
 install:
 	$(PYTHON) -m venv $(VENV)
@@ -103,7 +103,7 @@ all: eda train holdout report
 
 # --------------------------------------------------------------------------- #
 # Bloc 4 « Decision » (configs/bloc4.yaml). Choix pré-enregistrés sur 1994-95 /
-# OOF 1995 ; 1996 lu une seule fois pour rapporter. Les scripts refusent de
+# OOF 1995 ; 1996 relu une fois pour ce bloc, pour rapporter (holdout non vierge). Les scripts refusent de
 # tourner tant que la règle n'est pas commitée (tracking.check_preregistered).
 # --------------------------------------------------------------------------- #
 # Régénère (et vérifie) le pipeline RF déployé, gitignoré (models/v2/).
@@ -183,6 +183,20 @@ nn-audit: nn-e5 nn-e6 nn-e7 nn-bootstrap
 
 nn-audit-smoke:
 	$(PY) src/nn_audit.py --exp all --smoke
+
+# Déterminisme de l'audit : un second `make nn-audit` doit reproduire tous les CSV
+# de E5, E6, E7 et du bootstrap à l'octet près (timings.csv exclu : des durées).
+NN_RES   := reports/nn/results
+NN_RUN1  := build/nn/run1
+NN_FILES := E5_runs.csv E5_summary.csv E5_factorial.csv E5_predictions.csv.gz \
+            E6_runs.csv E6_summary.csv E6_history.csv E6_predictions.csv.gz \
+            E7_runs.csv E7_selection.csv E7_predictions.csv.gz bootstrap_D.csv
+nn-audit-determinism:
+	mkdir -p $(NN_RUN1)
+	for f in $(NN_FILES); do cp -f $(NN_RES)/$$f $(NN_RUN1)/$$f || exit 1; done
+	$(MAKE) nn-audit
+	for f in $(NN_FILES); do cmp $(NN_RUN1)/$$f $(NN_RES)/$$f || exit 1; done
+	@echo "Déterminisme audit NN : deux exécutions identiques à l'octet près (hors timings.csv)."
 
 # Notebook 05 : lit reports/nn et reports/v2 (aucun entraînement, jamais 1996).
 nn-notebook:
