@@ -177,6 +177,7 @@ finale en CV ancrée ≤ 1995.
 ```bash
 make nn-smoke        # validation rapide de la chaîne (2 seeds, quelques époques)
 make nn-experiments  # E0–E4 + confirmation finale -> reports/nn/{results,figures}, experiments_results.md
+make nn-audit        # audit pré-enregistré : E5, E6, E7, bootstrap D -> audit_results.md
 make nn-notebook     # exécute notebooks/05_neural_network.ipynb (lecture seule des résultats)
 ```
 
@@ -185,13 +186,15 @@ make nn-notebook     # exécute notebooks/05_neural_network.ipynb (lecture seule
 |---|---|
 | [`reports/nn/diary.md`](reports/nn/diary.md) | Journal Observation / Hypothèse / Action / Résultat / Conclusion, configuration finale |
 | [`notebooks/05_neural_network.ipynb`](notebooks/05_neural_network.ipynb) | Architecture, suivi de l'entraînement, journal, comparaison équitable, limites |
-| [`reports/nn/experiments_results.md`](reports/nn/experiments_results.md) | Rapport auto-généré (tableaux et figures par expérience) |
+| [`reports/nn/experiments_results.md`](reports/nn/experiments_results.md) | Rapport auto-généré E0–E4 (tableaux et figures par expérience) |
+| [`reports/nn/preregistration.md`](reports/nn/preregistration.md) · [`reports/nn/audit_results.md`](reports/nn/audit_results.md) | Audit : protocole pré-enregistré, puis résultats auto-générés de E5–E7 et du bootstrap D |
+| [`reports/errata.md`](reports/errata.md) | Corrections des fichiers gelés (ordre de `PolicyNumber`, fragilité de la règle 1-SE) |
 | `reports/nn/results/` · `reports/nn/figures/` | CSV (résumés et historiques par époque) et courbes |
 | [`reports/nn/oral_notes.md`](reports/nn/oral_notes.md) | Fiche pour l'oral |
 
-## En 5 lignes
+## En 5 lignes (mis à jour après l'audit du 10/12/2026)
 - Sans régularisation, le MLP surapprend (loss de validation qui remonte), mais c'est surtout la **calibration** qui se dégrade : le classement (PR-AUC) plafonne.
-- `pos_weight > 1` n'améliore pas le classement et dégrade fortement la calibration : pos_weight = 1 suffit pour trier.
-- L'arrêt précoce sur la PR-AUC d'une petite validation se fige parfois à l'époque 1-2 : une **chauffe de 10 époques** divise l'écart-type entre seeds par ≈ 8 à 16, et la moyenne de 5 réseaux sert d'assurance.
-- À correctif égal, les **embeddings** battent le one-hot (+0,008 de PR-AUC, le seul gain solide) ; l'« effondrement » des embeddings vu sur une seule seed était un artefact.
-- Le MLP v2 est 1er en CV (PR-AUC 0,154) mais dans 1 SE de la Random Forest, et ne s'en distingue pas sur 1996 : un **challenger** crédible, pas un gain démontré.
+- `pos_weight` dégrade fortement la calibration. Son effet sur le classement dépend du réseau : neutre sur un petit MLP (E1, IC contenant 0), mais `pos_weight=1` coûte −0,019 de PR-AUC (7,5 ES) dans la configuration v2 (E5).
+- L'arrêt précoce sur la PR-AUC d'une petite validation se fige parfois à l'époque 1-2 : une **chauffe de 10 époques** stabilise un réseau seul (σ divisé par ≈ 8 à 16, E3), mais n'apporte rien à l'ensemble de 5 réseaux v2 (E5).
+- Les **embeddings** font +0,008 face au one-hot, mais l'IC qui inclut le bruit des sinistres contient 0 (bootstrap D) : gain probable, non démontré.
+- Sur 10 ensembles, le MLP v2 fait 0,147 ± 0,005 en CV (le run publié, 0,154, est le 2e) ; il n'est 1er que 4 fois sur 10, ne se distingue pas de la RF sur 1996, et ne bat pas la règle métier au budget de 10 % : un **challenger** crédible, pas un gain démontré (E7, errata B).

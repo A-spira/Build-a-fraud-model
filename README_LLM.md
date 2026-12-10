@@ -90,7 +90,7 @@ sur 14) et **le réseau de neurones 2e**.
 | Matrice de décision multicritère | Faite | `reports/v2/decision_matrix.md` |
 | Bloc 3 (Pipeline, MLflow, reproductibilité) | Fait, vérifié sur clone propre (v1) | `Makefile`, `src/`, `tests/` (123 tests) |
 | Bloc 4 (Decision) | **Fait et fusionné** (PR #4) : calibration, seuil, diagnostic, slices, SHAP, API | `src/calibration.py`, `threshold.py`, `diagnostic.py`, `slices.py`, `explain.py`, `report_bloc4.py`, `bloc4.py`, `calibrators.py`, `shap_utils.py`, `api/`, `reports/bloc4/`, `notebooks/04_decision.ipynb` |
-| Extension Neural Networks (bloc 5) | **Fait** : journal E0–E4 + confirmation finale, notebook, fiche d'oral (PR #5 fusionnée ; verdicts ES + figures sans biais de survie dans la PR courante) | `src/nn_experiments.py`, `reports/nn/` (`diary.md`, `experiments_results.md`, `results/`, `figures/`, `oral_notes.md`), `notebooks/05_neural_network.ipynb`, `tests/test_nn.py` |
+| Extension Neural Networks (bloc 5) | **Fait** : journal E0–E4 + confirmation finale, notebook, fiche d'oral (PR #5 et #6 fusionnées) ; **audit** E5–E7 + bootstrap D + errata (branche `nn-audit`) | `src/nn_experiments.py`, `reports/nn/` (`diary.md`, `experiments_results.md`, `results/`, `figures/`, `oral_notes.md`), `notebooks/05_neural_network.ipynb`, `tests/test_nn.py` |
 | `README.md` (humains) | Sections bloc 1, blocs 2–3 v1, **v2, bloc 4 et extension réseau ajoutées** | `README.md` |
 | PR vers `main` | Bloc 4 (PR #4) et extension réseau (PR #5) **fusionnées** ; PR courante (verdicts/figures) ouverte vers `main` | — |
 
@@ -576,31 +576,45 @@ tous régénérés depuis les CSV (`assert_no_1996` + `tests/test_nn.py` en gard
   passe par un creux puis remonte alors que la loss d'apprentissage baisse ; la
   PR-AUC de classement, elle, plafonne. La loss n'est donc pas le bon signal
   d'arrêt pour un outil de triage.
-- **E1 — pos_weight.** Pondérer la classe positive ne gagne rien en PR-AUC
-  (neg/pos : −0,0077, 2,5 ET, effet faible) et dégrade fortement la calibration
-  (Brier 0,060 → 0,108, proba moyenne 0,046 → 0,142). `pos_weight = 1` suffit
-  pour le classement.
+- **E1 — pos_weight.** Sur le petit MLP, pondérer la classe positive ne gagne
+  rien en PR-AUC (neg/pos : −0,0077, IC seeds + sinistres [−0,018 ; +0,003]) et
+  dégrade fortement la calibration (Brier 0,060 → 0,108, proba moyenne 0,046 →
+  0,142). *Révisé par E5* : dans la configuration v2, `pos_weight=1` coûte
+  −0,019.
 - **E2 — régularisation.** L'arrêt précoce naïf sur la PR-AUC de validation est
   **nuisible** (1 à 2 seeds sur 5 figées à l'époque 1-2, loterie) ; dropout et
   weight decay sans effet mesurable. Tous les écarts : non distinguables du bruit.
 - **E3 — catégories.** À correctif égal (10 époques de chauffe, `min_epochs=10`),
-  les **embeddings** battent le one-hot de +0,0077 (**3,8 ET, seul effet
-  solide**) et sont les plus stables (σ divisé par ≈ 16). L'« effondrement » d'un
-  run à seed unique (seed 42) était un artefact d'arrêt précoce, pas un bug
-  (vérifié sur le train).
+  les **embeddings** font +0,0077 face au one-hot ; l'IC seeds seules exclut 0,
+  mais l'IC seeds + sinistres [−0,0007 ; +0,0185] le contient (bootstrap D) :
+  gain non démontré. L'« effondrement » d'un run à seed unique (seed 42) était
+  un artefact d'arrêt précoce, pas un bug (vérifié sur le train).
 - **E4 — variance.** La moyenne de 5 réseaux atteint le niveau des bras stables
   malgré 2 membres effondrés : une assurance contre une mauvaise seed. Pas de
   verdict de bruit (valeur unique face à une dispersion).
 
-**Conclusion.** Le réseau est un **challenger** crédible (meilleur en CV v2, dans
-le bruit des meilleurs sur 1996) mais ne bat pas démontrablement le ML classique
-et perd en interprétabilité : il ne justifie pas sa complexité pour le triage. La
-valeur de l'extension est le **processus** — trois pièges identifiés (conclusion
-tirée d'une seule seed, arrêt précoce sur une petite validation bruitée, figures
-moyennées avec biais de survie) et leurs correctifs mesurés. Le MLP comparé au ML
-classique reste celui de v2, **inchangé** (`pos_weight ≈ 15`, arrêt précoce
-naïf) : y toucher après la lecture de 1996 serait une re-sélection a posteriori.
-`pos_weight = 1` et `min_epochs = 10` sont des pistes pour une v3.
+**Audit (10/12/2026, protocole pré-enregistré dans `reports/nn/preregistration.md`).**
+- **E5** (CV ancrée, 5 ensembles par bras) : v2 0,1472 ± 0,0040 ; chauffe sans
+  effet ; `pos_weight=1` −0,019 (7,5 ES) ; la configuration recommandée par le
+  journal (jamais entraînée auparavant) fait 0,1325 (−0,015, 5 ES). On garde v2.
+- **E6** : la remontée de la loss de validation croît avec la capacité et le lr,
+  et persiste avec `pos_weight=1` ; le classement bouge peu.
+- **E7** : 10 ensembles MLP v2, 0,1469 ± 0,0052 ; 1er en CV 4 fois sur 10 ; la
+  règle 1-SE retient LR 6 fois, EBM 3 fois, RF 1 fois → `reports/errata.md`
+  (B), sans resélection.
+- **Bootstrap D** : en rééchantillonnant aussi les sinistres de 1995, les écarts
+  de E1 et E3 (dont embeddings − one-hot, +0,0077) ont un IC qui contient 0.
+- `PolicyNumber` n'est pas chronologique à l'intérieur d'une année : errata C.
+
+**Conclusion.** Le réseau est un **challenger** crédible : au niveau des
+meilleurs en CV sur plusieurs seeds, dans le bruit des meilleurs sur 1996, sous
+la règle métier au budget de 10 % (42 fraudes contre 50, non significatif). Il
+ne bat pas démontrablement le ML classique et perd en interprétabilité : il ne
+justifie pas sa complexité pour le triage. La valeur de l'extension est le
+**processus** : pièges identifiés (conclusion tirée d'une seule seed, arrêt
+précoce sur une petite validation bruitée, figures moyennées avec biais de
+survie, corrigées au commit `e3c7519`) et conclusions révisées quand l'audit
+les a invalidées. Le MLP comparé au ML classique reste celui de v2, **inchangé**.
 
 **Verdict « effet vs bruit ».** Le rapport auto-généré déclare un effet si
 `|Δ|` dépasse 2 erreurs-types de la différence `ES = sqrt(σa²/na + σb²/nb)`, et
@@ -616,7 +630,8 @@ tests `tests/test_nn.py`.
 **Commandes.**
 ```bash
 make nn-experiments   # E0..E4 (5 seeds) + confirmation finale ; régénère CSV, figures, rapport
-make nn-smoke         # version rapide (2 seeds, peu d'époques), pour la CI
+make nn-smoke         # version rapide (2 seeds, peu d'époques), pour la CI (sorties dans build/nn_smoke)
+make nn-audit         # audit pré-enregistré : E5, E6, E7, bootstrap D -> reports/nn/audit_results.md
 make nn-notebook      # exécute notebooks/05_neural_network.ipynb en place
 # Régénérer figures E2/E3 + rapport depuis les CSV, SANS réentraîner :
 .venv/bin/python src/nn_experiments.py --exp regen
