@@ -1,11 +1,11 @@
-# Extension Neural Networks — résultats de l'audit (E5, E7, bootstrap D)
+# Neural Networks extension — audit results (E5, E6, E7, bootstrap D)
 
-> Fichier **auto-généré** par `src/nn_audit.py` ; chaque chiffre vient d'un CSV de `reports/nn/results/`. Protocole pré-enregistré : [`preregistration.md`](preregistration.md). 1996 n'est jamais chargé.
+> **Auto-generated** file, written by `src/nn_audit.py`; every number comes from a CSV in `reports/nn/results/`. Pre-registered protocol: [`preregistration.md`](preregistration.md). 1996 is never loaded.
 
 
-## E5 — configuration finale (CV ancrée ≤ 1995, 5 ensembles de 5 réseaux)
+## E5 — final configuration (anchored CV ≤ 1995, 5 ensembles of 5 networks)
 
-Folds (ordre de `PolicyNumber`) :
+Folds (`PolicyNumber` order):
 
 | fold | n_train | n_val | n_fraud_val |
 | --- | --- | --- | --- |
@@ -14,27 +14,27 @@ Folds (ordre de `PolicyNumber`) :
 | 3 | 8740 | 1299 | 69 |
 | 4 | 10039 | 1298 | 84 |
 
-PR-AUC moyenne sur les 4 folds, moyenne ± écart-type **entre ensembles** (source `E5_summary.csv`). Règle : un bras ne remplace v2 que s'il le dépasse de plus de 2 ES, `ES = sqrt(σa²/5 + σb²/5)`.
+Mean PR-AUC over the 4 folds, mean ± SD **across ensembles** (source `E5_summary.csv`). Rule: an arm replaces v2 only if it beats it by more than 2 SE, `SE = sqrt(σa²/5 + σb²/5)`.
 
 | arm | n_ensembles | cv_pr_auc_mean | cv_pr_auc_std | cv_pr_auc_min | cv_pr_auc_max | delta_vs_v2 | se_diff | n_se | delta_paired_seed | verdict |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| v2 | 5 | 0.1472 | 0.0040 | 0.1440 | 0.1537 | — | — | — | — | référence |
-| v2+chauffe10 | 5 | 0.1462 | 0.0035 | 0.1411 | 0.1496 | -0.0010 | 0.0024 | -0.4 | -0.0010 | non distinguable du bruit |
-| v2+pos_weight1 | 5 | 0.1285 | 0.0038 | 0.1245 | 0.1345 | -0.0187 | 0.0025 | -7.5 | -0.0187 | sous v2 (< −2 ES) |
-| v2+chauffe10+pos_weight1 | 5 | 0.1300 | 0.0049 | 0.1250 | 0.1374 | -0.0172 | 0.0028 | -6.1 | -0.0172 | sous v2 (< −2 ES) |
-| reco_journal | 5 | 0.1325 | 0.0052 | 0.1249 | 0.1375 | -0.0146 | 0.0029 | -5.0 | -0.0146 | sous v2 (< −2 ES) |
+| v2 | 5 | 0.1472 | 0.0040 | 0.1440 | 0.1537 | — | — | — | — | reference |
+| v2+chauffe10 | 5 | 0.1462 | 0.0035 | 0.1411 | 0.1496 | -0.0010 | 0.0024 | -0.4 | -0.0010 | indistinguishable from noise |
+| v2+pos_weight1 | 5 | 0.1285 | 0.0038 | 0.1245 | 0.1345 | -0.0187 | 0.0025 | -7.5 | -0.0187 | below v2 (< −2 SE) |
+| v2+chauffe10+pos_weight1 | 5 | 0.1300 | 0.0049 | 0.1250 | 0.1374 | -0.0172 | 0.0028 | -6.1 | -0.0172 | below v2 (< −2 SE) |
+| reco_journal | 5 | 0.1325 | 0.0052 | 0.1249 | 0.1375 | -0.0146 | 0.0029 | -5.0 | -0.0146 | below v2 (< −2 SE) |
 
-**Plan 2×2** (bras 1 à 4, source `E5_factorial.csv`) :
+The `verdict` column only measures seed noise (SE across the 5 ensembles, claims fixed). The claims bootstrap (table below, which also resamples the claims within each fold) is the stricter reading. Both readings are biased in favour of v2, whose hyperparameters were tuned on these same folds.
+
+**2×2 design** (arms 1 to 4, source `E5_factorial.csv`):
 
 | effect | estimate | se | n_se |
 | --- | --- | --- | --- |
-| effet principal chauffe 10 | 0.0002 | 0.0018 | 0.1 |
-| effet principal pos_weight=1 | -0.0175 | 0.0018 | -9.5 |
-| interaction chauffe x pos_weight | 0.0025 | 0.0037 | 0.7 |
+| main effect of warm-up 10 | 0.0002 | 0.0018 | 0.1 |
+| main effect of pos_weight=1 | -0.0175 | 0.0018 | -9.5 |
+| warm-up × pos_weight interaction | 0.0025 | 0.0037 | 0.7 |
 
-**Décision (règle pré-enregistrée).** Aucun bras ne dépasse v2 de plus de 2 ES : **on garde v2**.
-
-Rappel : v2 est **avantagé**, ses hyperparamètres ont été choisis sur ces mêmes folds.
+**Decision (pre-registered rule).** No arm beats v2 by more than 2 SE: **v2 is kept**.
 
 
 ### E5 — claims bootstrap (post-hoc, pre-registration addendum)
@@ -51,11 +51,11 @@ B = 2000 draws, seed 2026. Statistic: CV PR-AUC (mean over the 4 folds, then ove
 Reading: a gap whose seeds + claims CI excludes 0 is robust to seed and claim noise, **within this protocol**. It is not a proof: v2 was tuned on these same folds, and the bootstrap does not correct this bias.
 
 
-## E7 — robustesse de « MLP 1er en CV »
+## E7 — robustness of "MLP ranked first in CV"
 
-**E7a.** 10 ensembles MLP v2 (seeds 42, 100, 200, 300, 400, 500, 600, 700, 800, 900) : PR-AUC CV moyenne **0.1469** (écart-type 0.0052, de 0.1392 à 0.1550). Valeur publiée (seed 42) : 0.1537. RF v2 (une seed) : 0.1477.
+**E7a.** 10 v2 MLP ensembles (seeds 42, 100, 200, 300, 400, 500, 600, 700, 800, 900): mean CV PR-AUC **0.1469** (SD 0.0052, from 0.1392 to 0.1550). Published value (seed 42): 0.1537. v2 RF (one seed): 0.1477.
 
-**E7b.** Règle 1-SE v2 rejouée avec les scores de chaque ensemble (les autres familles gardent leur run v2 unique) :
+**E7b.** v2 1-SE rule replayed with the scores of each ensemble (the other families keep their single v2 run):
 
 | seed | mlp_cv_pr_auc | mlp_rank_cv | best_cv | retained_family | rf_within_one_se_of_best |
 | --- | --- | --- | --- | --- | --- |
@@ -70,25 +70,25 @@ Reading: a gap whose seeds + claims CI excludes 0 is robust to seed and claim no
 | 800 | 0.1392 | 7 | rf | logreg | — |
 | 900 | 0.1520 | 1 | mlp | ebm | True |
 
-Meilleur en CV : `rf` 6 fois, `mlp` 4 fois. Modèle retenu : `logreg` 6 fois, `ebm` 3 fois, `rf` 1 fois.
+Best in CV: `rf` 6 times, `mlp` 4 times. Retained model: `logreg` 6 times, `ebm` 3 times, `rf` 1 time.
 
-Lecture : documentée dans `reports/errata.md`. **Aucune resélection** : la RF déployée reste celle de la v2.
+Reading: documented in `reports/errata.md`. **No reselection**: the deployed RF remains the v2 one.
 
 
-## Bootstrap D — incertitude des écarts E1 et E3 (split 1994 → 1995)
+## Bootstrap D — uncertainty of the E1 and E3 gaps (split 1994 → 1995)
 
-B = 2000 tirages. IC à 95 % (percentiles) de l'écart de PR-AUC moyenne, en rééchantillonnant les seeds seules, puis les seeds **et** les sinistres de 1995 (stratifié, apparié). « Gain solide » : l'IC seeds + sinistres exclut 0.
+B = 2000 draws. 95% CI (percentiles) of the gap in mean PR-AUC, resampling the seeds only, then the seeds **and** the 1995 claims (stratified, paired). "Solid gain": the seeds + claims CI excludes 0.
 
-| comparaison | delta | IC seeds seules | IC seeds + sinistres | gain solide |
+| comparison | delta | CI seeds only | CI seeds + claims | solid gain |
 | --- | --- | --- | --- | --- |
-| E3 : embeddings_min10 − onehot_min10 | 0.0077 | [+0.0041 ; +0.0113] | [-0.0007 ; +0.0185] | non |
-| E1 : pos_weight=neg/pos − pos_weight=1 | -0.0077 | [-0.0127 ; -0.0020] | [-0.0183 ; +0.0028] | non |
-| E1 : pos_weight=sqrt(neg/pos) − pos_weight=1 | -0.0055 | [-0.0105 ; +0.0003] | [-0.0150 ; +0.0038] | non |
+| E3: embeddings_min10 − onehot_min10 | 0.0077 | [+0.0041, +0.0113] | [-0.0007, +0.0185] | no |
+| E1: pos_weight=neg/pos − pos_weight=1 | -0.0077 | [-0.0127, -0.0020] | [-0.0183, +0.0028] | no |
+| E1: pos_weight=sqrt(neg/pos) − pos_weight=1 | -0.0055 | [-0.0105, +0.0003] | [-0.0150, +0.0038] | no |
 
 
-## E6 — learning rate, capacité, refit (1994 → 1995, réseaux seuls)
+## E6 — learning rate, capacity, refit (1994 → 1995, single networks)
 
-Un facteur à la fois autour de v2 ; 5 réseaux seuls (`n_seeds=1`) par bras. `val_loss_rise` = loss de validation à la dernière époque / son minimum (par réseau). Source `E6_summary.csv`, figure `figures/E6.png`.
+One factor at a time around v2; 5 single networks (`n_seeds=1`) per arm. `val_loss_rise` = validation loss at the last epoch / its minimum (per network). This ratio compares trainings of different lengths (early stopping ends them at different epochs): see the equal-epoch table just below. Source `E6_summary.csv`, figure `figures/E6.png`.
 
 ![E6](figures/E6.png)
 
@@ -121,11 +121,11 @@ Un facteur à la fois autour de v2 ; 5 réseaux seuls (`n_seeds=1`) par bras. `v
 Reading: at equal epoch, learning rate, capacity **and** `pos_weight` all contribute to the rise. A one-factor-at-a-time design cannot split the effect between the factors.
 
 
-## Durées de fit (constat L)
+## Fit durations (finding L)
 
-Source `timings.csv` (Darwin arm64, Python 3.12.13, torch 2.14.1, 6 processus en parallèle, torch à 1 thread). Pour E5 et E7, un fit = un ensemble de 5 réseaux (avec refit) sur un fold. Durées indicatives, variables d'une exécution à l'autre.
+Source `timings.csv` (Darwin arm64, Python 3.12.13, torch 2.14.1, 6 parallel processes, torch on 1 thread). For E5 and E7, one fit = one ensemble of 5 networks (with refit) on one fold. Indicative durations, which vary from one execution to the next.
 
-| experiment | variant | n_fits | médiane (s) | total (s) |
+| experiment | variant | n_fits | median (s) | total (s) |
 | --- | --- | --- | --- | --- |
 | E0 | starter | 5 | 6.3 | 32 |
 | E1 | pos_weight=1 | 5 | 2.0 | 13 |

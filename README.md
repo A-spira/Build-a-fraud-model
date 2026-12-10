@@ -1,200 +1,265 @@
-# Détection de fraude à l'assurance auto — Bloc 1 « Evidence »
+# Car insurance fraud detection — Block 1 "Evidence"
 
-Projet Applied ML (Albert School × Mines Paris-PSL). Ce bloc **décrit et décide** :
-analyse des distributions, tests d'hypothèses, intervalles de confiance, et
-implications pour le protocole d'évaluation. **Aucun modèle, split ou encodage de
-modélisation** n'est produit ici.
+> **Language.** This README and the Neural Networks part are in English; the
+> pre-registered documents of blocks 2 and 4 stay in French on purpose. See
+> [Language](#language) at the end of this file.
 
-## Données
-`data/raw/carclaims.csv` — 15 420 sinistres, 33 colonnes, 1994-1996.
-Cible : `FraudFound` (Yes/No), 923 fraudes (**5,99 %**).
+Applied ML project (Albert School × Mines Paris-PSL). This block **describes and
+decides**: analysis of distributions, hypothesis tests, confidence intervals,
+and implications for the evaluation protocol. **No model, split or modelling
+encoding** is produced here.
+
+## Data
+`data/raw/carclaims.csv` — 15,420 claims, 33 columns, 1994-1996.
+Target: `FraudFound` (Yes/No), 923 frauds (**5.99 %**).
 
 ## Structure
-- [`src/eda.py`](src/eda.py) — module réutilisable : `load_data`, `ORDINAL_ORDERS`,
-  `wilson_ci`, `rate_table`, `cramers_v` (correction de Bergsma),
-  `assoc_report` (chi² + V de Cramér + Benjamini-Hochberg),
+- [`src/eda.py`](src/eda.py) — reusable module: `load_data`, `ORDINAL_ORDERS`,
+  `wilson_ci`, `rate_table`, `cramers_v` (Bergsma correction),
+  `assoc_report` (chi² + Cramér's V + Benjamini-Hochberg),
   `cochran_armitage_trend`.
-- [`notebooks/01_eda.ipynb`](notebooks/01_eda.ipynb) — audit qualité, déséquilibre,
-  association univariée, dérive temporelle, slices à risque, et la section
-  décisionnelle « Implications pour le protocole d'évaluation ».
-- [`reports/eda_findings.md`](reports/eda_findings.md) — constats au format
-  *constat → chiffre → conséquence*, généré depuis le notebook.
-- `reports/figures/` — graphiques exportés.
+- [`notebooks/01_eda.ipynb`](notebooks/01_eda.ipynb) — quality audit, imbalance,
+  univariate association, temporal drift, risky slices, and the decision section
+  "Implications for the evaluation protocol".
+- [`reports/eda_findings.md`](reports/eda_findings.md) — findings in the format
+  *finding → number → consequence*, generated from the notebook.
+- `reports/figures/` — exported figures.
 
-## Reproduire
+## Reproduce
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 jupyter nbconvert --to notebook --execute --inplace notebooks/01_eda.ipynb
 ```
-Seed fixée (`random_state=42`). Tout chiffre du texte provient d'une variable calculée.
+Fixed seed (`random_state=42`). Every number in the text comes from a computed
+variable.
 
 ---
 
-# Blocs 2–3 — Comparison & Reproducibility
+# Blocks 2–3 — Comparison & Reproducibility
 
-Bloc 2 : comparer régression logistique, SVM, XGBoost et stacking **sous un
-protocole unique**, et quantifier l'incertitude avant de nommer un gagnant.
-Bloc 3 : `Pipeline` scikit-learn, suivi MLflow, dépôt reproductible.
-Le protocole et la règle de décision, **pré-enregistrés avant la CV complète et
-avant le holdout** (voir `git log -- reports/bloc2_decisions.md`), sont dans
-[`reports/bloc2_decisions.md`](reports/bloc2_decisions.md).
+Block 2: compare logistic regression, SVM, XGBoost and stacking **under a single
+protocol**, and quantify uncertainty before naming a winner.
+Block 3: scikit-learn `Pipeline`, MLflow tracking, reproducible repository.
+The protocol and the decision rule, **pre-registered before the full CV and
+before the holdout** (see `git log -- reports/bloc2_decisions.md`), are in
+[`reports/bloc2_decisions.md`](reports/bloc2_decisions.md) (in French, frozen).
 
-## Reproduire en 3 commandes
+## Reproduce in 3 commands
 ```bash
-make install   # .venv + dépendances épinglées
-make all       # EDA (bloc 1) -> tuning + CV -> holdout 1996 -> rapport + notebook 02
-make test      # tests pytest
+make install   # .venv + pinned dependencies
+make all       # EDA (block 1) -> tuning + CV -> 1996 holdout -> report + notebook 02
+make test      # pytest tests
 ```
-- Prérequis : Python 3.12 (`make install PYTHON=python3.x` pour en choisir un autre).
-  Sur macOS, XGBoost exige OpenMP : `brew install libomp`.
-- Seed unique (`eda.RANDOM_STATE = 42`) propagée partout, `PYTHONHASHSEED=0` :
-  deux `make train` successifs donnent des métriques identiques.
-- `make smoke` valide la chaîne en quelques minutes (tuning réduit, sorties dans
-  `build/smoke`, expérience MLflow séparée) ; `python src/holdout.py --pseudo …`
-  débogue l'évaluation sur 1994 → 1995 sans toucher 1996.
+- Requirement: Python 3.12 (`make install PYTHON=python3.x` to pick another one).
+  On macOS, XGBoost needs OpenMP: `brew install libomp`.
+- A single seed (`eda.RANDOM_STATE = 42`) propagated everywhere,
+  `PYTHONHASHSEED=0`: two successive `make train` runs give identical metrics.
+- `make smoke` checks the pipeline in a few minutes (reduced tuning, outputs in
+  `build/smoke`, separate MLflow experiment); `python src/holdout.py --pseudo …`
+  debugs the evaluation on 1994 → 1995 without touching 1996.
 
-## Où sont les résultats
-| Fichier | Contenu |
+## Where the results are
+| File | Content |
 |---|---|
-| [`reports/model_comparison.md`](reports/model_comparison.md) | Constats chiffrés (constat → chiffre → conséquence), générés par `src/report.py` et vérifiés contre MLflow |
-| [`notebooks/02_model_comparison.ipynb`](notebooks/02_model_comparison.ipynb) | Tableaux CV, courbes PR, IC bootstrap, application de la règle |
-| [`reports/bloc2_decisions.md`](reports/bloc2_decisions.md) | Chaque choix -> justification -> renvoi à l'EDA ; limites |
-| `reports/results/` | Tables brutes : scores CV par fold, sélection CV, métriques et différences holdout, `decision.json` |
-| `reports/figures/bloc2/` | Figures CV et holdout |
-| `reports/predictions/` | **Interfaces bloc 4** : `holdout_scores.csv`, `oof_scores.csv`, `score_types.json` |
-| `models/` (gitignoré) | Pipelines finaux `*.joblib` + `manifest.json`, régénérés par `make train` |
+| [`reports/model_comparison.md`](reports/model_comparison.md) | Quantified findings (finding → number → consequence), generated by `src/report.py` and checked against MLflow |
+| [`notebooks/02_model_comparison.ipynb`](notebooks/02_model_comparison.ipynb) | CV tables, PR curves, bootstrap CIs, application of the rule |
+| [`reports/bloc2_decisions.md`](reports/bloc2_decisions.md) | Each choice -> justification -> link to the EDA; limitations |
+| `reports/results/` | Raw tables: per-fold CV scores, CV selection, holdout metrics and differences, `decision.json` |
+| `reports/figures/bloc2/` | CV and holdout figures |
+| `reports/predictions/` | **Block 4 interfaces**: `holdout_scores.csv`, `oof_scores.csv`, `score_types.json` |
+| `models/` (gitignored) | Final `*.joblib` pipelines + `manifest.json`, regenerated by `make train` |
 
-## Lire MLflow
+## Reading MLflow
 ```bash
-make mlflow-ui   # puis http://127.0.0.1:5000, expérience « fraud-bloc2-comparison »
+make mlflow-ui   # then http://127.0.0.1:5000, experiment "fraud-bloc2-comparison"
 ```
-Backend local `sqlite:///mlflow.db`, artefacts dans `mlartifacts/` (gitignorés,
-régénérés par `make train`). Un run par (modèle × feature set), plus les
-baselines, `ablation_no_sex` et `comparison` (règle appliquée, différences
-avec IC, rapport). Chaque run porte le commit Git, l'empreinte SHA-256 du CSV,
-les hyperparamètres, la taille et les fraudes de chaque fold, les métriques
-CV par fold (`step` = n° de fold) et holdout avec leurs IC, ainsi que le
-pipeline loggé (signature + ligne brute en exemple) :
+Local backend `sqlite:///mlflow.db`, artefacts in `mlartifacts/` (gitignored,
+regenerated by `make train`). One run per (model × feature set), plus the
+baselines, `ablation_no_sex` and `comparison` (rule applied, differences with
+CIs, report). Each run carries the Git commit, the SHA-256 fingerprint of the
+CSV, the hyperparameters, the size and frauds of each fold, the per-fold CV
+metrics (`step` = fold number) and the holdout metrics with their CIs, as well
+as the logged pipeline (signature + one raw row as an example):
 ```python
 import mlflow
 mlflow.set_tracking_uri("sqlite:///mlflow.db")
-pipe = mlflow.sklearn.load_model("runs:/<run_id>/model")   # DataFrame brut -> score
+pipe = mlflow.sklearn.load_model("runs:/<run_id>/model")   # raw DataFrame -> score
 ```
 
 ## Code (`src/`)
-- [`features.py`](src/features.py) — config, split temporel, `RareLevelMerger`,
-  sentinelles, `ColumnTransformer` partagé.
-- [`models.py`](src/models.py) — baselines (prior, métier `Fault` × `BasePolicy`),
-  LR / SVM / XGBoost / stacking, espaces de recherche.
-- [`evaluate.py`](src/evaluate.py) — PR-AUC, rappel@k et précision@k, CV
-  temporelle + OOF, IC appariés (Nadeau-Bengio, bootstrap), règle de décision,
-  figures.
-- [`tracking.py`](src/tracking.py) — helpers MLflow.
+- [`features.py`](src/features.py) — config, temporal split, `RareLevelMerger`,
+  sentinels, shared `ColumnTransformer`.
+- [`models.py`](src/models.py) — baselines (prior, business rule `Fault` ×
+  `BasePolicy`), LR / SVM / XGBoost / stacking, search spaces.
+- [`evaluate.py`](src/evaluate.py) — PR-AUC, recall@k and precision@k, temporal
+  CV + OOF, paired CIs (Nadeau-Bengio, bootstrap), decision rule, figures.
+- [`tracking.py`](src/tracking.py) — MLflow helpers.
 - [`train.py`](src/train.py), [`holdout.py`](src/holdout.py),
-  [`report.py`](src/report.py) — CLI appelées par le `Makefile`.
-- [`configs/bloc2.yaml`](configs/bloc2.yaml) — tous les paramètres du protocole.
+  [`report.py`](src/report.py) — CLIs called by the `Makefile`.
+- [`configs/bloc2.yaml`](configs/bloc2.yaml) — all the parameters of the protocol.
 
 ---
 
-# Bloc 2 — v2 : comparaison élargie (ML + DL)
+# Block 2 — v2: extended comparison (ML + DL)
 
-Le professeur a autorisé toute famille de modèles : la **v2** compare **11
-familles** (LR, LR+croisements, EBM, Random Forest, Balanced RF, SVM, XGBoost,
-CatBoost, réseau de neurones à embeddings, stacking, ensemble) sous une CV
-**ancrée** (chaque fold apprend au moins sur toute l'année 1994) et une règle du
-**1-SE** pré-enregistrée (`configs/bloc2_v2.yaml`, gelée au commit `29d1e28`).
+The professor allowed any model family: **v2** compares **11 families** (LR,
+LR + interactions, EBM, Random Forest, Balanced RF, SVM, XGBoost, CatBoost,
+neural network with embeddings, stacking, ensemble) under an **anchored** CV
+(each fold learns at least on the whole of 1994) and a pre-registered **1-SE**
+rule (`configs/bloc2_v2.yaml`, frozen at commit `29d1e28`).
 
-La règle retient la **Random Forest** ; sur 1996 elle bat la LR v1 mais **pas
-démontrablement la baseline métier** (`Fault × BasePolicy`). Une **matrice de
-décision multicritère** (poids commités avant calcul) classe la baseline métier
-1re et le réseau 2e.
+The rule retains the **Random Forest**; on 1996 it beats the v1 LR but **not
+demonstrably the business-rule baseline** (`Fault × BasePolicy`). A
+**multi-criteria decision matrix** (weights committed before computation) ranks
+the business-rule baseline 1st and the network 2nd.
 
 ```bash
-make smoke-v2                                   # validation rapide, aucune métrique
-caffeinate -is make night-v2 | tee build/v2/night.log   # train-v2, déterminisme, holdout, rapport (~2 h)
-make decision-v2                                # matrice de décision multicritère
+make smoke-v2                                   # quick validation, no metric
+caffeinate -is make night-v2 | tee build/v2/night.log   # train-v2, determinism, holdout, report (~2 h)
+make decision-v2                                # multi-criteria decision matrix
 ```
-Résultats : [`reports/v2/model_comparison.md`](reports/v2/model_comparison.md),
+Results: [`reports/v2/model_comparison.md`](reports/v2/model_comparison.md),
 [`reports/v2/decision_matrix.md`](reports/v2/decision_matrix.md),
 [`notebooks/03_model_comparison_v2.ipynb`](notebooks/03_model_comparison_v2.ipynb).
-Récapitulatif complet : [`README_LLM.md`](README_LLM.md).
+Full summary (in French): [`README_LLM.md`](README_LLM.md).
 
 ---
 
-# Bloc 4 — « Decision : defend the solution, not only the score »
+# Block 4 — "Decision: defend the solution, not only the score"
 
-Calibration, seuil opérationnel, diagnostic, weak slices, SHAP et API, autour du
-pipeline **déployé** (Random Forest calibrée), de son **benchmark** (règle métier)
-et de son **challenger** (réseau). Choix **pré-enregistrés** sur 1994-95 / OOF
-1995 ([`reports/bloc4_decisions.md`](reports/bloc4_decisions.md),
-[`configs/bloc4.yaml`](configs/bloc4.yaml)) ; 1996 relu une fois pour ce bloc,
-pour rapporter, avec IC bootstrap (holdout non vierge : déjà lu en v1 puis en v2,
-cf. [`reports/bloc2_v2_decisions.md`](reports/bloc2_v2_decisions.md) §0). Le garde-fou `tracking.check_preregistered` refuse
-de lire 1996 tant que ces fichiers ne sont pas commités.
+Calibration, operating threshold, diagnostics, weak slices, SHAP and API, around
+the **deployed** pipeline (calibrated Random Forest), its **benchmark** (business
+rule) and its **challenger** (network). Choices **pre-registered** on 1994-95 /
+1995 OOF ([`reports/bloc4_decisions.md`](reports/bloc4_decisions.md),
+[`configs/bloc4.yaml`](configs/bloc4.yaml)); 1996 re-read once for this block,
+for reporting only, with bootstrap CIs (non-pristine holdout: already read in v1
+and then in v2, see [`reports/bloc2_v2_decisions.md`](reports/bloc2_v2_decisions.md)
+§0). The guard `tracking.check_preregistered` refuses to read 1996 as long as
+these files are not committed.
 
-## Reproduire
+## Reproduce
 ```bash
-make rf-pipeline     # régénère + VÉRIFIE le pipeline RF déployé (gitignoré)
-make decision-bloc4  # calibrate -> threshold -> diagnostic -> slices -> explain -> rapport + notebook 04
-make test            # tous les tests (dont tests/test_api.py)
+make rf-pipeline     # regenerates + CHECKS the deployed RF pipeline (gitignored)
+make decision-bloc4  # calibrate -> threshold -> diagnostic -> slices -> explain -> report + notebook 04
+make test            # all tests (including tests/test_api.py)
 ```
-`make decision-bloc4` est reproductible à l'octet près (hors `.joblib` et MLflow),
-vérifiable par `make determinism-bloc4`.
+`make decision-bloc4` is byte-for-byte reproducible (except `.joblib` files and
+MLflow), which `make determinism-bloc4` checks.
 
-## Où lire les résultats
-| Fichier | Contenu |
+## Where to read the results
+| File | Content |
 |---|---|
-| [`reports/bloc4_decision.md`](reports/bloc4_decision.md) | Synthèse décisionnelle (calibration, seuil, décisions, slices, SHAP, reco, limites) |
-| [`reports/bloc4_why_baseline.md`](reports/bloc4_why_baseline.md) | Diagnostic « pourquoi la règle métier tient » + réponse jury |
-| [`notebooks/04_decision.ipynb`](notebooks/04_decision.ipynb) | Lecture et présentation de toutes les sorties |
-| `reports/bloc4/results/` · `reports/bloc4/figures/` | Tables et figures générées |
+| [`reports/bloc4_decision.md`](reports/bloc4_decision.md) | Decision summary (calibration, threshold, decisions, slices, SHAP, recommendation, limitations) |
+| [`reports/bloc4_why_baseline.md`](reports/bloc4_why_baseline.md) | Diagnosis "why the business rule holds" + answer to the jury |
+| [`notebooks/04_decision.ipynb`](notebooks/04_decision.ipynb) | Reading and presentation of all outputs |
+| `reports/bloc4/results/` · `reports/bloc4/figures/` | Generated tables and figures |
 
-## Lancer l'API
+## Run the API
 ```bash
-make serve           # uvicorn api.main:app sur http://127.0.0.1:8000
+make serve           # uvicorn api.main:app on http://127.0.0.1:8000
 curl -s http://127.0.0.1:8000/health
 curl -s -X POST "http://127.0.0.1:8000/predict?explain=true" \
      -H "Content-Type: application/json" \
      -d '{"claims": [{"Month":"Dec","WeekOfMonth":5,"DayOfWeek":"Wednesday","Make":"Honda","AccidentArea":"Urban","DayOfWeekClaimed":"Tuesday","MonthClaimed":"Jan","WeekOfMonthClaimed":1,"Sex":"Female","MaritalStatus":"Single","Age":21,"Fault":"Policy Holder","PolicyType":"Sport - Liability","VehicleCategory":"Sport","VehiclePrice":"more than 69,000","RepNumber":12,"Deductible":300,"DriverRating":1,"Days:Policy-Accident":"more than 30","Days:Policy-Claim":"more than 30","PastNumberOfClaims":"none","AgeOfVehicle":"3 years","AgeOfPolicyHolder":"26 to 30","PoliceReportFiled":"No","WitnessPresent":"No","AgentType":"External","NumberOfSuppliments":"none","AddressChange-Claim":"1 year","NumberOfCars":"3 to 4","BasePolicy":"Liability"}]}'
 ```
-`GET /health` (version, commit, SHA des données), `GET /model-info` (features,
-seuil, budget, calibration), `POST /predict` (probabilité calibrée, score brut,
-décision « à enquêter », seuil ; `?explain=true` ajoute le top 3 SHAP).
+`GET /health` (version, commit, data SHA), `GET /model-info` (features,
+threshold, budget, calibration), `POST /predict` (calibrated probability, raw
+score, "to investigate" decision, threshold; `?explain=true` adds the SHAP
+top 3).
 
 ---
 
-# Extension Neural Networks — entraîner, suivre et comparer un réseau
+# Neural Networks extension — train, track and compare a network
 
-Un MLP PyTorch (embeddings des catégories) est suivi époque par époque
-(`history_` : loss train/val, PR-AUC et ROC-AUC de validation, normes de
-gradient, probabilité moyenne) et étudié par **expériences contrôlées** : une
-seule chose change par expérience (E0 à E4), 5 seeds par bras. **1996 n'est
-jamais chargé** : apprentissage sur 1994, évaluation sur 1995, confirmation
-finale en CV ancrée ≤ 1995.
+A PyTorch MLP (embeddings for the categories) is tracked epoch by epoch
+(`history_`: train/validation loss, validation PR-AUC and ROC-AUC, gradient
+norms, mean probability) and studied through **controlled experiments**: one
+thing changes per experiment (E0 to E4), 5 seeds per arm. **1996 is never
+loaded**: training on 1994, evaluation on 1995, final confirmation in the
+anchored CV ≤ 1995.
 
-## Reproduire
+## Reproduce
 ```bash
-make nn-smoke        # validation rapide de la chaîne (2 seeds, quelques époques)
-make nn-experiments  # E0–E4 + confirmation finale -> reports/nn/{results,figures}, experiments_results.md
-make nn-audit        # audit pré-enregistré : E5, E6, E7, bootstrap D -> audit_results.md
-make nn-notebook     # exécute notebooks/05_neural_network.ipynb (lecture seule des résultats)
+make nn-smoke        # quick check of the pipeline (2 seeds, a few epochs)
+make nn-experiments  # E0–E4 + final confirmation -> reports/nn/{results,figures}, experiments_results.md
+make nn-audit        # pre-registered audit: E5, E6, E7, bootstrap D (+ E5 claims bootstrap) -> audit_results.md
+make nn-e6-stats     # E6 validation-loss rise at equal epoch, recomputed from E6_history.csv (no retraining)
+make nn-notebook     # runs notebooks/05_neural_network.ipynb (read-only use of the results)
 ```
 
-## Où lire les résultats
-| Fichier | Contenu |
+## Where to read the results
+| File | Content |
 |---|---|
-| [`reports/nn/diary.md`](reports/nn/diary.md) | Journal Observation / Hypothèse / Action / Résultat / Conclusion, configuration finale |
-| [`notebooks/05_neural_network.ipynb`](notebooks/05_neural_network.ipynb) | Architecture, suivi de l'entraînement, journal, comparaison équitable, limites |
-| [`reports/nn/experiments_results.md`](reports/nn/experiments_results.md) | Rapport auto-généré E0–E4 (tableaux et figures par expérience) |
-| [`reports/nn/preregistration.md`](reports/nn/preregistration.md) · [`reports/nn/audit_results.md`](reports/nn/audit_results.md) | Audit : protocole pré-enregistré, puis résultats auto-générés de E5–E7 et du bootstrap D |
-| [`reports/errata.md`](reports/errata.md) | Corrections des fichiers gelés (ordre de `PolicyNumber`, fragilité de la règle 1-SE) |
-| `reports/nn/results/` · `reports/nn/figures/` | CSV (résumés et historiques par époque) et courbes |
-| [`reports/nn/oral_notes.md`](reports/nn/oral_notes.md) | Fiche pour l'oral |
+| [`reports/nn/diary.md`](reports/nn/diary.md) | Observation / Hypothesis / Action / Result / Conclusion diary, audit, final configuration; E0–E4 detail in `reports/nn/diary_appendix.md` |
+| [`notebooks/05_neural_network.ipynb`](notebooks/05_neural_network.ipynb) | Architecture, training tracking, diary, fair comparison, limitations |
+| [`reports/nn/experiments_results.md`](reports/nn/experiments_results.md) | Auto-generated report for E0–E4 (tables and figures per experiment) |
+| [`reports/nn/preregistration.md`](reports/nn/preregistration.md) · [`reports/nn/audit_results.md`](reports/nn/audit_results.md) | Audit: pre-registered protocol (with its addenda), then auto-generated results of E5–E7, bootstrap D and the E5 claims bootstrap |
+| [`reports/errata.md`](reports/errata.md) | Corrections to the frozen files (`PolicyNumber` order, fragility of the 1-SE rule) and second-audit corrections (E5/E7 seeds, E6 ratio, E5 noise) |
+| `reports/nn/results/` · `reports/nn/figures/` | CSV files (summaries, epoch-by-epoch histories, `bootstrap_D.csv`, `bootstrap_E5.csv`) and curves |
+| [`reports/nn/oral_notes.md`](reports/nn/oral_notes.md) | Oral notes |
 
-## En 5 lignes (mis à jour après l'audit du 10/12/2026)
-- Sans régularisation, le MLP surapprend (loss de validation qui remonte), mais c'est surtout la **calibration** qui se dégrade : le classement (PR-AUC) plafonne.
-- `pos_weight` dégrade fortement la calibration. Son effet sur le classement dépend du réseau : neutre sur un petit MLP (E1, IC contenant 0), mais `pos_weight=1` coûte −0,019 de PR-AUC (7,5 ES) dans la configuration v2 (E5).
-- L'arrêt précoce sur la PR-AUC d'une petite validation se fige parfois à l'époque 1-2 : une **chauffe de 10 époques** stabilise un réseau seul (σ divisé par ≈ 8 à 16, E3), mais n'apporte rien à l'ensemble de 5 réseaux v2 (E5).
-- Les **embeddings** font +0,008 face au one-hot, mais l'IC qui inclut le bruit des sinistres contient 0 (bootstrap D) : gain probable, non démontré.
-- Sur 10 ensembles, le MLP v2 fait 0,147 ± 0,005 en CV (le run publié, 0,154, est le 2e) ; il n'est 1er que 4 fois sur 10, ne se distingue pas de la RF sur 1996, et ne bat pas la règle métier au budget de 10 % : un **challenger** crédible, pas un gain démontré (E7, errata B).
+## In 5 points (updated after the audits of 2026-12-10)
+- Without regularisation, the MLP overfits (the validation loss rises), but it
+  is mostly **calibration** that degrades: ranking (PR-AUC) plateaus. Read at
+  equal epoch (E6), the validation-loss rise grows with the learning rate, the
+  capacity **and** `pos_weight` (×4.3 for v2, ×2.4 with `pos_weight=1`); a
+  one-factor-at-a-time design cannot split the effect between these factors.
+- `pos_weight` strongly degrades calibration. Its effect on ranking depends on
+  the network: neutral on a small MLP (E1, CI containing 0), but `pos_weight=1`
+  costs −0.019 of PR-AUC (7.5 SE between ensembles) in the v2 configuration
+  (E5). With the claims resampled too, the 95 % CI is `[−0.033, −0.007]`
+  (`bootstrap_E5.csv`, post-hoc): an effect robust to seed and claim noise,
+  within this protocol. v2 was tuned on these same folds, and the bootstrap
+  does not correct that bias.
+- Early stopping on the PR-AUC of a small validation set sometimes freezes at
+  epoch 1-2: a **10-epoch warm-up** stabilises a single network (SD divided by
+  ≈ 8 to 16, E3), but adds nothing to the v2 ensemble of 5 networks (E5).
+- The **embeddings** gain +0.008 over one-hot, but the CI that includes claim
+  noise contains 0 (bootstrap D): a likely gain, not demonstrated. More
+  generally, none of the three gaps tested (E1, E3) survives claim noise; for
+  the E5 gaps, see the claims bootstrap above.
+- Over 10 ensembles, the v2 MLP scores 0.147 ± 0.005 in CV (the published run,
+  0.154, is the 2nd); it is first only 4 times out of 10, is indistinguishable
+  from the RF on 1996, and does not beat the business rule at the 10 % budget:
+  a credible **challenger**, not a demonstrated gain (E7, errata B).
+
+---
+
+## Language
+
+- **In English**: the Neural Networks part (`reports/nn/`, notebook
+  `notebooks/05_neural_network.ipynb`, `src/nn_*.py`, `src/estimators.py`, the
+  NN tests) and this README.
+- **In French, on purpose**: the pre-registered documents of blocks 2 and 4
+  (`reports/bloc2_decisions.md`, `reports/bloc2_v2_decisions.md`,
+  `reports/bloc4_decisions.md`, and the configs `configs/bloc2*.yaml`,
+  `configs/bloc4.yaml`). They are frozen: translating them would change them
+  and break the pre-registration trail. Their errors are corrected in
+  [`reports/errata.md`](reports/errata.md).
+- **In French, for now**: `README_LLM.md`, the other notebooks (01 to 04) and
+  the other reports.
+- The original French version of the NN documents is available at the git tag
+  `fr-original`.
+
+The arm and variant names in the CSV files are identifiers: they are **not
+renamed** (code, tests and reports read them). Translation:
+
+| identifier in the CSV files | meaning |
+|---|---|
+| `v2+chauffe10` | v2 + 10-epoch warm-up |
+| `v2+pos_weight1` | v2 + `pos_weight=1` |
+| `v2+chauffe10+pos_weight1` | v2 + warm-up + `pos_weight=1` |
+| `reco_journal` | configuration recommended by the diary |
+| `embeddings_naif` | naive embeddings (early stopping on PR-AUC, no warm-up) |
+| `onehot_min10` / `embeddings_min10` | one-hot / embeddings with a 10-epoch warm-up (`min_epochs=10`) |
+| `+arret_precoce` (E2) | + early stopping |
+| `1_reseau` / `moyenne_5_reseaux` (E4) | a single network / average of 5 networks |
+| `référence` (E6, column `factor`) | reference |
+| `effet principal chauffe 10`, `effet principal pos_weight=1`, `interaction chauffe x pos_weight` (`E5_factorial.csv`) | main effect of the 10-epoch warm-up, main effect of `pos_weight=1`, warm-up × `pos_weight` interaction |
+| verdict `dépasse v2 (> 2 ES)` | beats v2 (> 2 SE) |
+| verdict `sous v2 (< −2 ES)` | below v2 (< −2 SE) |
+| verdict `non distinguable du bruit` | indistinguishable from noise |
+
+The free-text column `changed` of `E0_summary.csv` to `E4_summary.csv` (a
+description of what each arm changes) is also still in French.

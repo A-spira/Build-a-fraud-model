@@ -1,9 +1,9 @@
-"""Extension « Neural Networks » (bloc 5).
+"""The "Neural Networks" extension (block 5).
 
-Garde-fou 1996, contrat scikit-learn du MLP nu, forme de ``history_``,
-déterminisme (deux runs identiques), effet de ``min_epochs``, et neutralité des
-nouveaux paramètres de ``EmbeddingMLPClassifier`` à leurs défauts (les résultats
-v2 doivent rester identiques à l'octet près).
+1996 safeguard, scikit-learn contract of the plain MLP, shape of ``history_``,
+determinism (two identical runs), effect of ``min_epochs``, and neutrality of
+the new ``EmbeddingMLPClassifier`` parameters at their defaults (the v2 results
+must stay byte-identical).
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import features as F
 import models as M
 import nn_experiments as NX
 
-# Hyperparamètres légers : les tests restent rapides.
+# Light hyperparameters: the tests stay fast.
 LIGHT = dict(hidden_layers=[8], max_epochs=4, n_seeds=2, batch_size=256,
              validation_fraction=0.2)
 N_SUB = 2000
@@ -23,7 +23,7 @@ N_SUB = 2000
 
 @pytest.fixture(scope="module")
 def pseudo(frame, cfg_v2):
-    """Petit sous-ensemble du split pseudo (1994 -> 1995), ordre PolicyNumber gardé."""
+    """Small subset of the pseudo split (1994 -> 1995), PolicyNumber order kept."""
     train, test = F.temporal_split(frame, cfg_v2, pseudo=True)
     Xtr, ytr = F.split_xy(train)
     Xte, yte = F.split_xy(test)
@@ -31,7 +31,7 @@ def pseudo(frame, cfg_v2):
 
 
 # --------------------------------------------------------------------------- #
-# Garde-fou 1996
+# 1996 safeguard
 # --------------------------------------------------------------------------- #
 def test_pseudo_split_never_contains_1996(cfg_v2):
     Xtr, ytr, Xte, yte = NX.load_pseudo_split(cfg_v2)
@@ -51,11 +51,11 @@ def test_assert_no_1996_raises_on_leak(cfg_v2):
     with pytest.raises(AssertionError):
         NX.assert_no_1996(leaked, cfg_v2, "test")
     clean = pd.DataFrame({"Year": [1994, 1995]})
-    NX.assert_no_1996(clean, cfg_v2, "test")       # ne lève pas
+    NX.assert_no_1996(clean, cfg_v2, "test")       # does not raise
 
 
 # --------------------------------------------------------------------------- #
-# Contrat scikit-learn et history_
+# scikit-learn contract and history_
 # --------------------------------------------------------------------------- #
 def test_plain_mlp_sklearn_contract_and_history(pseudo, cfg_v2):
     Xtr, ytr, Xte, yte = pseudo
@@ -88,7 +88,7 @@ def test_plain_mlp_no_history_when_flag_off(pseudo, cfg_v2):
 
 
 # --------------------------------------------------------------------------- #
-# Déterminisme
+# Determinism
 # --------------------------------------------------------------------------- #
 def test_plain_mlp_two_runs_identical(pseudo, cfg_v2):
     Xtr, ytr, Xte, yte = pseudo
@@ -107,11 +107,11 @@ def test_plain_mlp_two_runs_identical(pseudo, cfg_v2):
 
 
 # --------------------------------------------------------------------------- #
-# min_epochs (correctif E3b)
+# min_epochs (E3b fix)
 # --------------------------------------------------------------------------- #
 def test_plain_mlp_min_epochs_warmup_defers_selection(pseudo, cfg_v2):
-    """Avec min_epochs >= max_epochs, aucune époque n'est sélectionnée : on garde
-    les poids finaux (best_epoch == max_epochs)."""
+    """With min_epochs >= max_epochs, no epoch is selected: the final weights are
+    kept (best_epoch == max_epochs)."""
     Xtr, ytr, Xte, yte = pseudo
     params = {**LIGHT, "early_stopping": True, "min_epochs": LIGHT["max_epochs"]}
     pipe = NX.plain_pipeline(Xtr.columns, cfg_v2, params, seed=0, record_history=True)
@@ -120,7 +120,7 @@ def test_plain_mlp_min_epochs_warmup_defers_selection(pseudo, cfg_v2):
 
 
 # --------------------------------------------------------------------------- #
-# Neutralité des nouveaux paramètres d'EmbeddingMLPClassifier (garantie v2)
+# Neutrality of the new EmbeddingMLPClassifier parameters (v2 guarantee)
 # --------------------------------------------------------------------------- #
 def test_embedding_new_params_default_is_byte_identical(pseudo, cfg_v2):
     Xtr, ytr, Xte, yte = pseudo
@@ -138,11 +138,11 @@ def test_embedding_new_params_default_is_byte_identical(pseudo, cfg_v2):
 
 
 # --------------------------------------------------------------------------- #
-# Audit : les CSV de synthèse reflètent les paramètres réellement utilisés (H)
+# Audit: the summary CSVs reflect the parameters actually used (H)
 # --------------------------------------------------------------------------- #
 def test_arm_option_reads_params_then_spec():
-    """Constat H : ``onehot_min10`` passe min_epochs dans ``params`` (MLP nu),
-    ``embeddings_min10`` au niveau du bras ; la synthèse doit lire les deux."""
+    """Finding H: ``onehot_min10`` passes min_epochs in ``params`` (plain MLP),
+    ``embeddings_min10`` at the arm level; the summary must read both."""
     arms = {a["variant"]: a for a in NX.experiment_arms("E3", pd.Series([0] * 90 + [1] * 10))}
     assert NX.arm_option(arms["onehot_min10"], "min_epochs", 0) == 10
     assert NX.arm_option(arms["embeddings_min10"], "min_epochs", 0) == 10
@@ -152,8 +152,8 @@ def test_arm_option_reads_params_then_spec():
 
 @pytest.mark.parametrize("exp", NX.ALL_EXPERIMENTS)
 def test_committed_summary_reflects_params_used(exp, cfg_v2):
-    """Chaque ligne de ``<E>_summary.csv`` décrit les réglages effectivement passés
-    aux estimateurs par ``experiment_arms``."""
+    """Each row of ``<E>_summary.csv`` describes the settings actually passed to
+    the estimators by ``experiment_arms``."""
     _, ytr, _, _ = NX.load_pseudo_split(cfg_v2)
     s = pd.read_csv(NX.RESULTS_DIR / f"{exp}_summary.csv").set_index("variant")
     for spec in NX.experiment_arms(exp, ytr):
@@ -169,15 +169,15 @@ def test_committed_summary_reflects_params_used(exp, cfg_v2):
 
 @pytest.mark.parametrize("exp", NX.ALL_EXPERIMENTS)
 def test_runs_and_predictions_match_summary(exp):
-    """Traçabilité par seed : la moyenne des runs redonne la synthèse, et la PR-AUC
-    recalculée depuis les probabilités sauvegardées redonne celle de chaque run."""
+    """Per-seed traceability: the mean of the runs gives back the summary, and the
+    PR-AUC recomputed from the saved probabilities gives back that of each run."""
     from sklearn.metrics import average_precision_score
     s = pd.read_csv(NX.RESULTS_DIR / f"{exp}_summary.csv").set_index("variant")
     runs = pd.read_csv(NX.RESULTS_DIR / f"{exp}_runs.csv")
     means = runs.groupby("variant")["test_pr_auc"].mean()
     np.testing.assert_allclose(means.loc[s.index], s["test_pr_auc_mean"], rtol=0, atol=1e-12)
     preds = pd.read_csv(NX.RESULTS_DIR / f"{exp}_predictions.csv.gz")
-    assert (preds.groupby(["variant", "run_seed"]).size().nunique() == 1)   # même 1995 partout
+    assert (preds.groupby(["variant", "run_seed"]).size().nunique() == 1)   # same 1995 everywhere
     for (variant, seed), g in preds.groupby(["variant", "run_seed"]):
         ap = average_precision_score(g["y"], g["proba"])
         ref = runs.query("variant == @variant and run_seed == @seed")["test_pr_auc"].iloc[0]
@@ -185,7 +185,7 @@ def test_runs_and_predictions_match_summary(exp):
 
 
 def test_timings_are_kept_out_of_result_csvs():
-    """Les durées ne vont que dans timings.csv (exclu des contrôles de déterminisme)."""
+    """Durations only go into timings.csv (excluded from the determinism checks)."""
     for path in NX.RESULTS_DIR.glob("*.csv"):
         if path.name != "timings.csv":
             assert "fit_seconds" not in pd.read_csv(path, nrows=1).columns, path.name

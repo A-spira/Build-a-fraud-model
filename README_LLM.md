@@ -597,8 +597,30 @@ tous régénérés depuis les CSV (`assert_no_1996` + `tests/test_nn.py` en gard
 - **E5** (CV ancrée, 5 ensembles par bras) : v2 0,1472 ± 0,0040 ; chauffe sans
   effet ; `pos_weight=1` −0,019 (7,5 ES) ; la configuration recommandée par le
   journal (jamais entraînée auparavant) fait 0,1325 (−0,015, 5 ES). On garde v2.
+  *Revision (2026-12-10, second audit): the "7.5 SE" (and "5 SE") only measure
+  noise between ensembles, with the 1995 claims held fixed. Claims bootstrap
+  (`reports/nn/results/bootstrap_E5.csv`, post-hoc, method fixed in a
+  pre-registration addendum; B = 2000, seed 2026; claims resampled within each
+  fold, stratified, paired across arms; ensembles resampled), seeds + claims
+  95 % CIs of the gap with v2: `v2+pos_weight1` −0.0187 [−0.0335, −0.0069];
+  `reco_journal` −0.0146 [−0.0295, −0.0017]; `v2+chauffe10+pos_weight1` −0.0172
+  [−0.0317, −0.0052]; `v2+chauffe10` −0.0010 [−0.0104, +0.0091]. The
+  `pos_weight=1` gaps are robust to seed and claim noise, within this protocol;
+  this is not a proof: v2 was tuned on these same folds, and the bootstrap does
+  not correct that bias. See `reports/errata.md` (D3).*
 - **E6** : la remontée de la loss de validation croît avec la capacité et le lr,
   et persiste avec `pos_weight=1` ; le classement bouge peu.
+  *Revision (2026-12-10, second audit): the reading above relied on the ratio
+  "last-epoch validation loss / minimum" (×4.6 with `pos_weight=1` versus ×5.5
+  for v2), which compares trainings of different lengths (early stopping ends
+  them at different epochs). At equal epoch (loss at epoch H / minimum up to H,
+  median per arm, H = 17 = shortest training; also H = 10 and 15; new columns
+  of `E6_summary.csv`, `make nn-e6-stats`): v2 ×4.3; `pos_weight=1` ×2.4; lr
+  3e-4 ×1.1, 1e-3 ×1.8, 3e-3 ×3.5; [16] ×1.4, [64] ×2.1, [128, 64] ×3.0.
+  Learning rate, capacity **and** `pos_weight` all contribute to the rise. The
+  pre-registered hypothesis was partly right (`pos_weight` and lr) and partly
+  wrong (capacity matters too); a one-factor-at-a-time design cannot split the
+  effect between factors. See `reports/errata.md` (D2).*
 - **E7** : 10 ensembles MLP v2, 0,1469 ± 0,0052 ; 1er en CV 4 fois sur 10 ; la
   règle 1-SE retient LR 6 fois, EBM 3 fois, RF 1 fois → `reports/errata.md`
   (B), sans resélection.

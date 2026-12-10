@@ -1,7 +1,7 @@
-"""Audit de l'extension NN (E5, E7, bootstrap D) : garde-fous et cohérence.
+"""Audit of the NN extension (E5, E6, E7, bootstrap D): safeguards and consistency.
 
-Les tests qui lisent des résultats d'audit sont ignorés tant que ceux-ci
-n'existent pas (``make nn-audit``)."""
+The tests that read audit results are skipped as long as those results do not
+exist (``make nn-audit``)."""
 from __future__ import annotations
 
 import numpy as np
@@ -19,7 +19,7 @@ def needs(name):
 
 
 def test_ensemble_seeds_never_share_a_network():
-    """Un ensemble de seed s utilise s..s+4 : seeds espacées d'au moins 5."""
+    """An ensemble with seed s uses s..s+4: seeds at least 5 apart."""
     seeds = sorted(NA.E5_SEEDS + NA.E7_EXTRA_SEEDS)
     assert len(set(seeds)) == len(seeds)
     assert min(np.diff(seeds)) >= 5
@@ -38,7 +38,7 @@ def test_e5_arms_definition():
 
 
 def test_bootstrap_comparison_degenerate_cases():
-    """Deux bras identiques : écart nul et IC réduits à 0."""
+    """Two identical arms: zero gap and CIs reduced to 0."""
     rng = np.random.default_rng(0)
     n, seeds = 300, [0, 1, 2]
     y = (rng.random(n) < 0.1).astype(int)
@@ -55,7 +55,7 @@ def test_bootstrap_comparison_degenerate_cases():
 
 @needs("E5_runs.csv")
 def test_e5_seed42_reproduces_published_v2_folds():
-    """Ancrage : le bras v2 à la seed 42 rejoue exactement le MLP v2 publié."""
+    """Anchor: the v2 arm at seed 42 exactly replays the published v2 MLP."""
     runs = pd.read_csv(R / "E5_runs.csv").query("arm == 'v2' and seed == 42").sort_values("fold")
     v2 = (pd.read_csv(NA.V2_RESULTS / "cv_folds.csv")
           .query("model == @NA.MLP_KEY").sort_values("fold"))
@@ -73,7 +73,7 @@ def test_e5_never_sees_1996():
 
 @needs("E7_selection.csv")
 def test_e7_selection_replays_v2_rule_for_seed42():
-    """Avec l'ensemble de la seed 42 (= v2 publié), la règle redonne la sélection v2."""
+    """With the seed-42 ensemble (= published v2), the rule gives back the v2 selection."""
     import json
     sel = pd.read_csv(R / "E7_selection.csv").set_index("seed")
     v2 = json.loads((NA.V2_RESULTS / "cv_selection.json").read_text())
