@@ -198,7 +198,7 @@ recommended config; replace v2 only if beaten by > 2 SE.
 (9.5 SE). Seed 42 reproduces the published v2 CV and is the best ensemble.
 **Conclusion.** **We keep v2.** Warm-up adds nothing to averaged, refit
 networks; `pos_weight≈15` helps the wide, high-lr network. v2 was tuned on
-these folds, an unquantified bias. No v3 lead.
+these same folds, an unquantified bias. No v3 lead.
 
 ### Bootstrap of E5 — do the gaps survive claim noise?
 
