@@ -867,9 +867,33 @@ def _noise_verdict(exp: str, df: pd.DataFrame) -> str:
         se = _diff_se(r, ref)
         n_se = abs(diff) / se if se > 0 else float("inf")
         verdict = "effet" if abs(diff) >= 2 * se else "non distinguable du bruit"
-        out.append(f"- *{r['variant']}* : Δ PR-AUC = {diff:+.4f} "
-                   f"(ES {se:.4f}, soit {n_se:.1f} ET) → **{verdict}**.")
+        line = (f"- *{r['variant']}* : Δ PR-AUC = {diff:+.4f} "
+                f"(ES {se:.4f}, soit {n_se:.1f} ET) → **{verdict}**.")
+        if verdict == "effet":
+            line += _bootstrap_note(exp, r["variant"], ref["variant"])
+        out.append(line)
     return "\n".join(out)
+
+
+def _bootstrap_note(exp: str, variant: str, ref_variant: str) -> str:
+    """For a gap flagged as an *effect* (seed noise only), the seeds + claims CI
+    read from ``bootstrap_D.csv`` (claims of 1995 resampled too), if computed."""
+    path = RESULTS_DIR / "bootstrap_D.csv"
+    if not path.exists():
+        return ""
+    b = pd.read_csv(path)
+    row = b[(b["experiment"] == exp) & (b["arm_a"] == variant) & (b["arm_b"] == ref_variant)]
+    sign = 1.0
+    if row.empty:
+        row = b[(b["experiment"] == exp) & (b["arm_a"] == ref_variant) & (b["arm_b"] == variant)]
+        sign = -1.0
+    if row.empty:
+        return ""
+    r = row.iloc[0]
+    lo, hi = sorted((sign * r["ci_seeds_claims_low"], sign * r["ci_seeds_claims_high"]))
+    solid = "solid gain" if bool(r["solid_gain"]) else "not a solid gain: the CI contains 0"
+    return (f" Seeds + claims 95 % CI (`bootstrap_D.csv`): [{lo:+.4f}, {hi:+.4f}] → "
+            f"**{solid}**.")
 
 
 def _e0_overfit_block() -> str:

@@ -37,6 +37,20 @@ PR-AUC moyenne sur les 4 folds, moyenne ± écart-type **entre ensembles** (sour
 Rappel : v2 est **avantagé**, ses hyperparamètres ont été choisis sur ces mêmes folds.
 
 
+### E5 — claims bootstrap (post-hoc, pre-registration addendum)
+
+B = 2000 draws, seed 2026. Statistic: CV PR-AUC (mean over the 4 folds, then over the ensembles), gap with v2. "Seeds only": the 5 ensembles of each arm resampled, claims fixed. "Seeds + claims": in addition, claims resampled within each fold (stratified by class, same indices for all arms). Source `bootstrap_E5.csv`.
+
+| comparison | delta | CI seeds only | CI seeds + claims | robust (CI excludes 0) |
+| --- | --- | --- | --- | --- |
+| v2+chauffe10 − v2 | -0.0010 | [-0.0053, +0.0029] | [-0.0104, +0.0091] | no |
+| v2+pos_weight1 − v2 | -0.0187 | [-0.0231, -0.0144] | [-0.0335, -0.0069] | yes |
+| v2+chauffe10+pos_weight1 − v2 | -0.0172 | [-0.0221, -0.0124] | [-0.0317, -0.0052] | yes |
+| reco_journal − v2 | -0.0146 | [-0.0197, -0.0099] | [-0.0295, -0.0017] | yes |
+
+Reading: a gap whose seeds + claims CI excludes 0 is robust to seed and claim noise, **within this protocol**. It is not a proof: v2 was tuned on these same folds, and the bootstrap does not correct this bias.
+
+
 ## E7 — robustesse de « MLP 1er en CV »
 
 **E7a.** 10 ensembles MLP v2 (seeds 42, 100, 200, 300, 400, 500, 600, 700, 800, 900) : PR-AUC CV moyenne **0.1469** (écart-type 0.0052, de 0.1392 à 0.1550). Valeur publiée (seed 42) : 0.1537. RF v2 (une seed) : 0.1477.
@@ -89,6 +103,22 @@ Un facteur à la fois autour de v2 ; 5 réseaux seuls (`n_seeds=1`) par bras. `v
 | hidden_layers=[128, 64] | 5 | 0.1330 | 0.0038 | 0.5681 | 0.2150 | 20 | 2 | 5.4 | 6.3 |
 | refit_full=False | 5 | 0.1251 | 0.0111 | 0.4963 | 0.2036 | 11 | 2 | 5.5 | 6.6 |
 | pos_weight=1 | 5 | 0.1283 | 0.0088 | 0.7935 | 0.0548 | 16 | 2 | 4.6 | 5.3 |
+
+**Rise at equal epoch** (post-hoc, second audit). The ratio above compares trainings of different lengths (early stopping ends them at different epochs). Here every network is read at the same epoch H: `val_loss(H) / min(val_loss, epochs 1..H)`, median per arm. H = 17 is the shortest training among all networks; H = 10 and 15 show that the reading does not depend on the choice of H. Recomputed without retraining by `python src/nn_audit.py --exp E6stats`.
+
+| arm | n_epochs_median | val_loss_rise_at_h10_median | val_loss_rise_at_h15_median | val_loss_rise_at_hmin_median |
+| --- | --- | --- | --- | --- |
+| v2 | 26 | 2.69 | 3.29 | 4.31 |
+| learning_rate=0.0003 | 55 | 1.08 | 1.13 | 1.12 |
+| learning_rate=0.001 | 46 | 1.32 | 1.77 | 1.80 |
+| learning_rate=0.003 | 29 | 2.16 | 3.07 | 3.47 |
+| hidden_layers=[16] | 40 | 1.32 | 1.34 | 1.41 |
+| hidden_layers=[64] | 27 | 1.52 | 1.68 | 2.15 |
+| hidden_layers=[128, 64] | 35 | 1.91 | 2.48 | 2.95 |
+| refit_full=False | 26 | 2.69 | 3.29 | 4.31 |
+| pos_weight=1 | 31 | 1.60 | 1.94 | 2.40 |
+
+Reading: at equal epoch, learning rate, capacity **and** `pos_weight` all contribute to the rise. A one-factor-at-a-time design cannot split the effect between the factors.
 
 
 ## Durées de fit (constat L)

@@ -316,6 +316,7 @@ def run_e6(cfg: dict[str, Any], smoke: bool) -> None:
                     val_loss_rise_median=("val_loss_last_over_min", "median"),
                     val_loss_rise_max=("val_loss_last_over_min", "max"))
                .reset_index())
+    summary = add_equal_epoch_columns(summary, hist)
     NN.RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     runs.to_csv(NN.RESULTS_DIR / "E6_runs.csv", index=False)
     hist.to_csv(NN.RESULTS_DIR / "E6_history.csv", index=False)
@@ -329,6 +330,59 @@ def run_e6(cfg: dict[str, Any], smoke: bool) -> None:
                              "fit_seconds": round(r["_seconds"], 3)} for r in res])
     plot_e6(hist, summary)
     print(summary.to_string(index=False))
+
+
+E6_EXTRA_HORIZONS = (10, 15)       # H fixed in advance, besides H = shortest training
+EQ_COLS = ["n_epochs_median", "h_min", "val_loss_rise_at_hmin_median",
+           "val_loss_rise_at_h10_median", "val_loss_rise_at_h15_median"]
+
+
+def equal_epoch_rise(hist: pd.DataFrame, horizon: int) -> pd.Series:
+    """Validation-loss rise **at equal epoch**, one value per network (arm, seed).
+
+    ``val_loss(epoch = H) / min(val_loss, epochs 1..H)``. Unlike "last epoch /
+    minimum", every network is read at the same epoch H, so trainings that
+    early stopping ended at different epochs are compared on the same footing.
+    Every network must have run at least ``horizon`` epochs."""
+    rows = {}
+    for key, g in hist.groupby(["arm", "seed"], sort=False):
+        g = g[g["epoch"] <= horizon]
+        at_h = g.loc[g["epoch"] == horizon, "val_loss"]
+        if len(at_h) != 1:
+            raise ValueError(f"{key}: no unique epoch {horizon} in the history")
+        rows[key] = float(at_h.iloc[0] / g["val_loss"].min())
+    return pd.Series(rows, name=f"rise_h{horizon}").rename_axis(["arm", "seed"])
+
+
+def add_equal_epoch_columns(summary: pd.DataFrame, hist: pd.DataFrame) -> pd.DataFrame:
+    """Adds to ``E6_summary`` the equal-epoch rises (median per arm) for H = the
+    shortest training among all networks, H = 10 and H = 15, plus the median
+    number of epochs per arm. Existing columns are left untouched; the new ones
+    are (re)computed from the history only, so ``--exp E6stats`` and
+    ``--exp E6`` give the same file."""
+    out = summary.drop(columns=[c for c in EQ_COLS if c in summary.columns])
+    n_epochs = hist.groupby(["arm", "seed"], sort=False)["epoch"].max()
+    h_min = int(n_epochs.min())
+    med = lambda r: r.groupby(level="arm", sort=False).median()  # noqa: E731
+    cols = {"n_epochs_median": n_epochs.groupby(level="arm", sort=False).median(),
+            "h_min": pd.Series(h_min, index=out["arm"].unique()),
+            "val_loss_rise_at_hmin_median": med(equal_epoch_rise(hist, h_min))}
+    for h in E6_EXTRA_HORIZONS:
+        if h <= h_min:
+            cols[f"val_loss_rise_at_h{h}_median"] = med(equal_epoch_rise(hist, h))
+    for name, ser in cols.items():
+        out[name] = out["arm"].map(ser).astype(float)
+    out["h_min"] = out["h_min"].astype(int)
+    return out
+
+
+def run_e6_stats() -> None:
+    """Recomputes the equal-epoch columns of ``E6_summary.csv`` from
+    ``E6_history.csv``, without retraining any network."""
+    hist = pd.read_csv(NN.RESULTS_DIR / "E6_history.csv")
+    summary = add_equal_epoch_columns(pd.read_csv(NN.RESULTS_DIR / "E6_summary.csv"), hist)
+    summary.to_csv(NN.RESULTS_DIR / "E6_summary.csv", index=False)
+    print(summary[["arm"] + [c for c in EQ_COLS if c in summary]].to_string(index=False))
 
 
 def plot_e6(hist: pd.DataFrame, summary: pd.DataFrame) -> None:
@@ -410,6 +464,81 @@ def bootstrap_comparison(preds: pd.DataFrame, a: str, b: str, n_boot: int,
             "solid_gain": bool(lo_b > 0 or hi_b < 0)}
 
 
+def fast_ap(y: np.ndarray, score: np.ndarray) -> float:
+    """Average precision, same definition as ``sklearn.metrics.average_precision_score``
+    (step-wise sum over distinct thresholds, ties grouped), vectorised for the
+    bootstrap. Checked against scikit-learn in ``tests/test_nn_audit.py``."""
+    order = np.argsort(-score, kind="mergesort")
+    ys, ss = y[order], score[order]
+    last = np.r_[np.flatnonzero(np.diff(ss)), len(ss) - 1]   # end of each threshold group
+    tp = np.cumsum(ys)[last]
+    precision = tp / (last + 1)
+    recall = tp / tp[-1]
+    return float(np.sum(np.diff(np.r_[0.0, recall]) * precision))
+
+
+def bootstrap_e5(preds: pd.DataFrame, n_boot: int, seed: int,
+                 ref: str = V2_ARM) -> pd.DataFrame:
+    """95 % CIs of ``CV PR-AUC(arm) − CV PR-AUC(v2)`` for every E5 arm.
+
+    CV PR-AUC of an arm = PR-AUC per (ensemble, fold), averaged over the folds
+    then over the ensembles. Two CIs (percentiles):
+
+    - "seeds only": claims fixed, the ensembles of each arm resampled with
+      replacement (independently between arms);
+    - "seeds + claims": in addition, the claims are resampled **within each
+      fold**, stratified by class, with the same indices for all arms (paired).
+    """
+    arms = list(dict.fromkeys(preds["arm"]))
+    folds = sorted(preds["fold"].unique())
+    data = []                                   # per fold: y, {arm: matrix claims x seeds}
+    for f in folds:
+        pf = preds[preds["fold"] == f]
+        y = (pf.drop_duplicates("PolicyNumber").set_index("PolicyNumber")["y"]
+             .sort_index())
+        mats = {a: (pf[pf["arm"] == a].pivot(index="PolicyNumber", columns="seed",
+                                             values="proba").loc[y.index].to_numpy())
+                for a in arms}
+        data.append((y.to_numpy().astype(int), mats))
+    n_ens = {a: data[0][1][a].shape[1] for a in arms}
+
+    def per_seed(idx_by_fold: list[np.ndarray] | None) -> dict[str, np.ndarray]:
+        """Mean over folds of the PR-AUC, one value per ensemble, for each arm."""
+        out = {}
+        for a in arms:
+            vals = np.zeros(n_ens[a])
+            for (y, mats), idx in zip(data, idx_by_fold or [None] * len(data)):
+                yy = y if idx is None else y[idx]
+                m = mats[a] if idx is None else mats[a][idx]
+                vals += np.array([fast_ap(yy, m[:, j]) for j in range(n_ens[a])])
+            out[a] = vals / len(data)
+        return out
+
+    full = per_seed(None)
+    rng = np.random.default_rng(seed)
+    strata = [(np.flatnonzero(y == 1), np.flatnonzero(y == 0)) for y, _ in data]
+    seeds_only = {a: np.empty(n_boot) for a in arms if a != ref}
+    both = {a: np.empty(n_boot) for a in arms if a != ref}
+    for i in range(n_boot):
+        pick = {a: rng.integers(0, n_ens[a], n_ens[a]) for a in arms}
+        idx = [_stratified_idx(rng, pos, neg) for pos, neg in strata]
+        res = per_seed(idx)
+        for a in seeds_only:
+            seeds_only[a][i] = full[a][pick[a]].mean() - full[ref][pick[ref]].mean()
+            both[a][i] = res[a][pick[a]].mean() - res[ref][pick[ref]].mean()
+    rows = []
+    for a in seeds_only:
+        lo_s, hi_s = np.quantile(seeds_only[a], [0.025, 0.975])
+        lo_b, hi_b = np.quantile(both[a], [0.025, 0.975])
+        rows.append({"arm_a": a, "arm_b": ref, "n_boot": n_boot, "n_ensembles_a": n_ens[a],
+                     "n_ensembles_b": n_ens[ref], "n_folds": len(folds),
+                     "delta": float(full[a].mean() - full[ref].mean()),
+                     "ci_seeds_low": float(lo_s), "ci_seeds_high": float(hi_s),
+                     "ci_seeds_claims_low": float(lo_b), "ci_seeds_claims_high": float(hi_b),
+                     "solid_gain": bool(lo_b > 0 or hi_b < 0)})
+    return pd.DataFrame(rows)
+
+
 def run_bootstrap(smoke: bool) -> None:
     n_boot = 50 if smoke else BOOT_B
     rows = []
@@ -421,6 +550,15 @@ def run_bootstrap(smoke: bool) -> None:
               f"seeds [{r['ci_seeds_low']:+.4f} ; {r['ci_seeds_high']:+.4f}]  "
               f"seeds+sinistres [{r['ci_seeds_claims_low']:+.4f} ; {r['ci_seeds_claims_high']:+.4f}]")
     pd.DataFrame(rows).to_csv(NN.RESULTS_DIR / "bootstrap_D.csv", index=False)
+    # Claims bootstrap for E5 (pre-registration addendum, post-hoc).
+    if (NN.RESULTS_DIR / "E5_predictions.csv.gz").exists():
+        e5 = bootstrap_e5(pd.read_csv(NN.RESULTS_DIR / "E5_predictions.csv.gz"),
+                          n_boot, BOOT_SEED)
+        e5.to_csv(NN.RESULTS_DIR / "bootstrap_E5.csv", index=False)
+        for _, r in e5.iterrows():
+            print(f"[bootstrap E5] {r.arm_a} − {r.arm_b}: Δ={r.delta:+.4f}  "
+                  f"seeds [{r.ci_seeds_low:+.4f}, {r.ci_seeds_high:+.4f}]  "
+                  f"seeds+claims [{r.ci_seeds_claims_low:+.4f}, {r.ci_seeds_claims_high:+.4f}]")
 
 
 # --------------------------------------------------------------------------- #
@@ -474,6 +612,26 @@ def generate_audit_report() -> None:
             "non évaluée sur 1996 ; le MLP comparé reste v2.") + "\n")
         parts.append("Rappel : v2 est **avantagé**, ses hyperparamètres ont été choisis sur "
                      "ces mêmes folds.\n")
+    if (R / "bootstrap_E5.csv").exists():
+        b5 = pd.read_csv(R / "bootstrap_E5.csv")
+        b5["comparison"] = b5["arm_a"] + " − " + b5["arm_b"]
+        b5["CI seeds only"] = b5.apply(
+            lambda r: f"[{r.ci_seeds_low:+.4f}, {r.ci_seeds_high:+.4f}]", axis=1)
+        b5["CI seeds + claims"] = b5.apply(
+            lambda r: f"[{r.ci_seeds_claims_low:+.4f}, {r.ci_seeds_claims_high:+.4f}]", axis=1)
+        b5["robust (CI excludes 0)"] = b5["solid_gain"].map({True: "yes", False: "no"})
+        parts += ["\n### E5 — claims bootstrap (post-hoc, pre-registration addendum)\n",
+                  f"B = {int(b5['n_boot'].iloc[0])} draws, seed {BOOT_SEED}. Statistic: CV "
+                  "PR-AUC (mean over the 4 folds, then over the ensembles), gap with v2. "
+                  "\"Seeds only\": the 5 ensembles of each arm resampled, claims fixed. "
+                  "\"Seeds + claims\": in addition, claims resampled within each fold "
+                  "(stratified by class, same indices for all arms). Source "
+                  "`bootstrap_E5.csv`.\n",
+                  _md_table(b5, ["comparison", "delta", "CI seeds only", "CI seeds + claims",
+                                 "robust (CI excludes 0)"]), "",
+                  "Reading: a gap whose seeds + claims CI excludes 0 is robust to seed and "
+                  "claim noise, **within this protocol**. It is not a proof: v2 was tuned on "
+                  "these same folds, and the bootstrap does not correct this bias.\n"]
     if (R / "E7_selection.csv").exists():
         sel = pd.read_csv(R / "E7_selection.csv")
         cv = pd.read_csv(V2_RESULTS / "cv_summary.csv").set_index("model")
@@ -524,6 +682,24 @@ def generate_audit_report() -> None:
                             {"n_runs": "d", "best_epoch_median": ".0f",
                              "epoch_val_loss_min_median": ".0f",
                              "val_loss_rise_median": ".1f", "val_loss_rise_max": ".1f"}), ""]
+        if "val_loss_rise_at_hmin_median" in e6:
+            h = int(e6["h_min"].iloc[0])
+            eq = [c for c in ["n_epochs_median", "val_loss_rise_at_h10_median",
+                              "val_loss_rise_at_h15_median", "val_loss_rise_at_hmin_median"]
+                  if c in e6]
+            parts += [f"**Rise at equal epoch** (post-hoc, second audit). The ratio above "
+                      "compares trainings of different lengths (early stopping ends them at "
+                      "different epochs). Here every network is read at the same epoch H: "
+                      "`val_loss(H) / min(val_loss, epochs 1..H)`, median per arm. "
+                      f"H = {h} is the shortest training among all networks; H = 10 and 15 "
+                      "show that the reading does not depend on the choice of H. "
+                      "Recomputed without retraining by `python src/nn_audit.py --exp E6stats`.\n",
+                      _md_table(e6, ["arm"] + eq,
+                                {"n_epochs_median": ".0f", **{c: ".2f" for c in eq[1:]}}),
+                      "",
+                      "Reading: at equal epoch, learning rate, capacity **and** `pos_weight` all "
+                      "contribute to the rise. A one-factor-at-a-time design cannot split the "
+                      "effect between the factors.\n"]
     if NN.TIMINGS_PATH.exists():
         t = pd.read_csv(NN.TIMINGS_PATH)
         g = (t.groupby(["experiment", "variant"], sort=False)["fit_seconds"]
@@ -548,7 +724,8 @@ def generate_audit_report() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Extension NN — expériences d'audit.")
-    parser.add_argument("--exp", default="all", help="E5|E6|E7|bootstrap|report|all")
+    parser.add_argument("--exp", default="all",
+                        help="E5|E6|E6stats|E7|bootstrap|report|all")
     parser.add_argument("--smoke", action="store_true", help="version rapide (build/nn_smoke)")
     args = parser.parse_args()
     cfg = F.load_config(NN.CONFIG_PATH)
@@ -560,6 +737,8 @@ def main() -> None:
         run_e7(cfg, args.smoke)
     if args.exp in ("E6", "all"):
         run_e6(cfg, args.smoke)
+    if args.exp == "E6stats":
+        run_e6_stats()
     if args.exp in ("bootstrap", "all"):
         run_bootstrap(args.smoke)
     generate_audit_report()
