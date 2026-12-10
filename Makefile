@@ -23,7 +23,8 @@ CONFIG_B4 := configs/bloc4.yaml
 .PHONY: install eda smoke train holdout report test mlflow-ui all smoke-v2 train-v2 \
         holdout-v2 report-v2 determinism-v2 night-v2 decision-v2 \
         rf-pipeline calibrate threshold diagnostic slices explain decision-bloc4 \
-        determinism-bloc4 serve test-api nn-experiments nn-smoke nn-notebook
+        determinism-bloc4 serve test-api nn-experiments nn-smoke nn-notebook \
+        nn-audit nn-e5 nn-e7 nn-bootstrap nn-audit-smoke
 
 install:
 	$(PYTHON) -m venv $(VENV)
@@ -159,8 +160,26 @@ nn-experiments:
 	$(PY) src/nn_experiments.py --exp all
 
 # Validation rapide de la chaîne (2 seeds, peu d'époques), sans confirmation finale.
+# Sorties dans build/nn_smoke (jamais dans reports/nn) ; inclut l'audit en smoke.
 nn-smoke:
 	$(PY) src/nn_experiments.py --exp all --smoke --no-final
+	$(PY) src/nn_audit.py --exp all --smoke
+
+# Audit (protocole pré-enregistré : reports/nn/preregistration.md). CV ancrée <= 1995.
+# Processus parallèles : NN_JOBS (défaut : nombre de cœurs - 2), torch à 1 thread.
+nn-e5:
+	$(PY) src/nn_audit.py --exp E5
+
+nn-e7:
+	$(PY) src/nn_audit.py --exp E7
+
+nn-bootstrap:
+	$(PY) src/nn_audit.py --exp bootstrap
+
+nn-audit: nn-e5 nn-e7 nn-bootstrap
+
+nn-audit-smoke:
+	$(PY) src/nn_audit.py --exp all --smoke
 
 # Notebook 05 : lit reports/nn et reports/v2 (aucun entraînement, jamais 1996).
 nn-notebook:
