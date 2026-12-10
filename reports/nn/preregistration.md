@@ -1,147 +1,145 @@
-# Pré-enregistrement — expériences d'audit E5, E7 et bootstrap D (bloc 5)
+# Pre-registration — audit experiments E5, E7 and bootstrap D (block 5)
 
-> Rédigé et **commité le 10/12/2026, avant tout calcul** de E5, E7 et du
-> bootstrap. L'ordre des commits de la branche `nn-audit` en fait foi : ce
-> fichier précède tout commit de résultats `E5_*`, `E7_*` ou `bootstrap_*`.
-> Code : `src/nn_audit.py`. Cibles : `make nn-audit` (`make nn-audit-smoke`
-> pour la version rapide).
+> Translated from French on 2026-12-10. Content unchanged. Original: tag `fr-original`.
 
-## Statut honnête : confirmatoire, pas vierge
+> Written and **committed on 2026-12-10, before any computation** of E5, E7 and
+> the bootstrap. The commit order of the `nn-audit` branch is the proof: this
+> file precedes every commit of `E5_*`, `E7_*` or `bootstrap_*` results.
+> Code: `src/nn_audit.py`. Targets: `make nn-audit` (`make nn-audit-smoke` for
+> the quick version).
 
-Un audit indépendant a déjà fait tourner, sur une autre machine (Linux) et
-avec d'autres seeds, des versions pilotes de ces analyses : plusieurs
-ensembles du MLP v2 en CV, la configuration recommandée par le journal, et un
-bootstrap des sinistres. Nous connaissons donc des ordres de grandeur. E5 et
-E7 sont des **réplications confirmatoires** de ces pilotes, avec des seeds
-fixées ici et une règle de décision écrite avant de voir nos propres chiffres.
+## Honest status: confirmatory, not pristine
 
-## Garde-fous communs
+An independent audit has already run pilot versions of these analyses, on
+another machine (Linux) and with other seeds: several ensembles of the v2 MLP in
+CV, the configuration recommended by the diary, and a bootstrap over claims. We
+therefore know orders of magnitude. E5 and E7 are **confirmatory replications**
+of these pilots, with seeds fixed here and a decision rule written before we
+see our own numbers.
 
-- **1996 n'est jamais chargé.** Toutes les données passent par
-  `nn_experiments.load_cv_frame` ou `load_pseudo_split`, qui appellent
+## Common safeguards
+
+- **1996 is never loaded.** All data goes through
+  `nn_experiments.load_cv_frame` or `load_pseudo_split`, which call
   `assert_no_1996`.
-- Les scores de la v2 (`reports/v2/results/cv_folds.csv`, `fold_info.csv`) sont
-  **relus**, jamais réécrits.
-- **Pas de resélection.** Le MLP v2 comparé au ML classique et la Random Forest
-  déployée restent inchangés, quel que soit le résultat. Un bras qui gagnerait
-  devient une **piste v3**, et il n'est **pas** évalué sur 1996.
-- Les CSV de résultats ne contiennent aucune durée : les durées de fit vont dans
-  `reports/nn/results/timings.csv`, exclu des contrôles de déterminisme.
+- The v2 scores (`reports/v2/results/cv_folds.csv`, `fold_info.csv`) are
+  **read**, never rewritten.
+- **No reselection.** The v2 MLP compared with classical ML and the deployed
+  Random Forest stay unchanged, whatever the result. An arm that wins becomes a
+  **v3 lead**, and it is **not** evaluated on 1996.
+- Result CSVs contain no durations: fit durations go to
+  `reports/nn/results/timings.csv`, which is excluded from the determinism
+  checks.
 
-## E5 — configuration finale
+## E5 — final configuration
 
-**Question.** La configuration recommandée par le journal, ou l'un de ses
-ingrédients ajouté au MLP v2, fait-il mieux que le MLP v2 en CV ?
+**Question.** Does the configuration recommended by the diary, or one of its
+ingredients added to the v2 MLP, do better than the v2 MLP in CV?
 
-**Cadre.** CV ancrée ≤ 1995 (`AnchoredTemporalSplit`, 4 folds, les mêmes que la
-v2). Chaque bras est un **ensemble de 5 réseaux** (`n_seeds=5`), avec
-`refit_full=True` partout, comme au déploiement.
+**Setup.** Anchored CV ≤ 1995 (`AnchoredTemporalSplit`, 4 folds, the same as
+v2). Each arm is an **ensemble of 5 networks** (`n_seeds=5`), with
+`refit_full=True` everywhere, as in deployment.
 
-| bras | définition |
+| arm | definition |
 |---|---|
-| `v2` | hyperparamètres de `reports/v2/results/best_params.json`, inchangés |
-| `v2+chauffe10` | v2 + `min_epochs=10` |
+| `v2` | hyperparameters from `reports/v2/results/best_params.json`, unchanged |
+| `v2+chauffe10` | v2 + `min_epochs=10` (10-epoch warm-up) |
 | `v2+pos_weight1` | v2 + `pos_weight=1` |
-| `v2+chauffe10+pos_weight1` | v2 + les deux |
-| `reco_journal` | embeddings ≤ 8, couches [64], lr 1e-3, dropout 0,3, weight decay 1e-4, `pos_weight=1`, batch 256, chauffe 10, patience 15, 100 époques au plus (la config de E3 `embeddings_min10`) |
+| `v2+chauffe10+pos_weight1` | v2 + both |
+| `reco_journal` | embeddings ≤ 8, layers [64], lr 1e-3, dropout 0.3, weight decay 1e-4, `pos_weight=1`, batch 256, warm-up 10, patience 15, at most 100 epochs (the E3 `embeddings_min10` configuration) |
 
-**Seeds d'ensemble** : 42, 100, 200, 300, 400. Un ensemble de seed `s` utilise
-les réseaux `s` à `s+4` ; les seeds sont espacées d'au moins 5, donc aucun
-réseau n'est partagé entre deux ensembles. La seed 42 est celle du run v2
-publié : le bras `v2` à la seed 42 **doit reproduire** les PR-AUC par fold de
-la v2 (point d'ancrage, vérifié par un test). Les quatre autres seeds sont
-nouvelles.
+**Ensemble seeds**: 42, 100, 200, 300, 400. An ensemble with seed `s` uses
+networks `s` to `s+4`; the seeds are at least 5 apart, so no network is shared
+between two ensembles. Seed 42 is the one of the published v2 run: the `v2` arm
+at seed 42 **must reproduce** the per-fold PR-AUC of v2 (anchor point, checked
+by a test). The other four seeds are new.
 
-**Métrique.** Pour chaque ensemble : PR-AUC moyenne sur les 4 folds. Pour
-chaque bras : moyenne et écart-type de cette valeur sur les 5 ensembles.
+**Metric.** For each ensemble: PR-AUC averaged over the 4 folds. For each arm:
+mean and standard deviation of this value over the 5 ensembles.
 
-**Règle de décision.** On garde v2, sauf si un bras le dépasse de plus de
-**2 erreurs-types** : `Δ = moyenne(bras) − moyenne(v2)` et
-`ES = sqrt(σ_bras²/5 + σ_v2²/5)`. Un écart de moins de 2 ES est « non
-distinguable du bruit ». L'écart apparié par seed est rapporté à titre
-d'information.
+**Decision rule.** We keep v2 unless an arm beats it by more than **2 standard
+errors**: `Δ = mean(arm) − mean(v2)` and `SE = sqrt(σ_arm²/5 + σ_v2²/5)`. A gap
+below 2 SE is "indistinguishable from noise". The gap paired by seed is reported
+for information.
 
-**Plan 2×2 (bras 1 à 4).** Effet principal de la chauffe : moyenne des bras
-avec chauffe moins moyenne des bras sans. Effet principal de `pos_weight=1` :
-de même. Interaction : `(v2+chauffe10+pos_weight1 − v2+pos_weight1) −
-(v2+chauffe10 − v2)`. Chaque effet est donné avec son ES, calculé à partir de
-la dispersion entre ensembles.
+**2×2 design (arms 1 to 4).** Main effect of the warm-up: mean of the arms with
+warm-up minus mean of the arms without. Main effect of `pos_weight=1`: likewise.
+Interaction: `(v2+chauffe10+pos_weight1 − v2+pos_weight1) − (v2+chauffe10 − v2)`.
+Each effect is given with its SE, computed from the spread between ensembles.
 
-**Biais connu, en faveur de v2.** Les hyperparamètres de v2 ont été choisis par
-recherche aléatoire **sur ces mêmes folds**. Sa PR-AUC en CV est donc optimiste,
-et ce biais désavantage les autres bras.
+**Known bias, in favour of v2.** The v2 hyperparameters were chosen by random
+search **on these same folds**. Its CV PR-AUC is therefore optimistic, and this
+bias disadvantages the other arms.
 
-## E7 — robustesse du classement « MLP 1er en CV »
+## E7 — robustness of the ranking "MLP first in CV"
 
-**E7a, distribution.** Dix ensembles MLP v2 en CV ancrée : les 5 du bras `v2`
-de E5, plus 5 nouveaux aux seeds 500, 600, 700, 800 et 900. On rapporte la
-moyenne, l'écart-type, le minimum, le maximum et le rang de la valeur publiée
+**E7a, distribution.** Ten v2 MLP ensembles in anchored CV: the 5 of the `v2`
+arm of E5, plus 5 new ones at seeds 500, 600, 700, 800 and 900. We report the
+mean, standard deviation, minimum, maximum and the rank of the published value
 (seed 42).
 
-**E7b, sensibilité de la règle 1-SE.** Pour chacun des 10 ensembles, on
-remplace les PR-AUC par fold du MLP dans `cv_folds.csv` (copie en mémoire) par
-les siennes. On repasse ensuite le tout dans `evaluate.select_on_cv` avec la
-config v2, et on compte le meilleur en CV et le modèle retenu. Lecture prévue :
-si le modèle retenu change pour une part non négligeable des ensembles, la
-sélection v2 était fragile. Ce constat est documenté dans `reports/errata.md`,
-**sans resélection**.
+**E7b, sensitivity of the 1-SE rule.** For each of the 10 ensembles, we replace
+the per-fold PR-AUC of the MLP in `cv_folds.csv` (in-memory copy) with its own.
+We then run everything again through `evaluate.select_on_cv` with the v2 config,
+and count the best model in CV and the retained model. Planned reading: if the
+retained model changes for a non-negligible share of the ensembles, the v2
+selection was fragile. This finding is documented in `reports/errata.md`,
+**without reselection**.
 
-Limite connue dès maintenant : seul le MLP varie. Faute de temps, les autres
-familles gardent leur run v2 unique (une seed). La variance des arbres n'est
-donc pas mesurée ici.
+Limitation known from the start: only the MLP varies. For lack of time, the other
+families keep their single v2 run (one seed). The variance of the trees is
+therefore not measured here.
 
-**E7c, ordre chronologique.** Ce volet est **reporté** : CV avec un vrai tri
-`(Year, Month, WeekOfMonth)`. Seul le constat est documenté (errata, constat C) :
-fraudes par fold et couverture des mois.
+**E7c, chronological order.** This part is **postponed**: CV with a true
+`(Year, Month, WeekOfMonth)` sort. Only the finding is documented (errata,
+finding C): frauds per fold and month coverage.
 
-## Bootstrap D — incertitude des écarts E1 et E3
+## Bootstrap D — uncertainty of the E1 and E3 gaps
 
-**Comparaisons** (relues dans `E1_predictions.csv.gz` et
-`E3_predictions.csv.gz`, split pseudo 1994 → 1995) :
-- `embeddings_min10 − onehot_min10` (E3) ;
-- `pos_weight=neg/pos − pos_weight=1` et `pos_weight=sqrt(neg/pos) − pos_weight=1`
+**Comparisons** (read from `E1_predictions.csv.gz` and
+`E3_predictions.csv.gz`, pseudo split 1994 → 1995):
+- `embeddings_min10 − onehot_min10` (E3);
+- `pos_weight=neg/pos − pos_weight=1` and `pos_weight=sqrt(neg/pos) − pos_weight=1`
   (E1).
 
-**Méthode.** B = 2000 tirages, générateur `numpy` de seed 2026. À chaque tirage,
-on rééchantillonne (i) les sinistres de 1995, de façon stratifiée par classe,
-avec les mêmes indices pour les deux bras, et (ii) les 5 seeds de chaque bras,
-avec remise et indépendamment. La statistique est la différence des PR-AUC
-moyennes. On rapporte côte à côte deux IC à 95 % (percentiles) : **seeds
-seules** (sinistres fixés) et **seeds + sinistres**.
+**Method.** B = 2000 draws, `numpy` generator with seed 2026. At each draw, we
+resample (i) the 1995 claims, stratified by class, with the same indices for
+both arms, and (ii) the 5 seeds of each arm, with replacement and independently.
+The statistic is the difference of the mean PR-AUCs. We report two 95 % CIs
+(percentiles) side by side: **seeds only** (claims fixed) and **seeds + claims**.
 
-**Règle.** Un écart est un « gain solide » seulement si l'IC **seeds +
-sinistres** exclut 0. Sinon, la formulation « seul gain solide » est retirée de
-la documentation.
+**Rule.** A gap is a "solid gain" only if the **seeds + claims** CI excludes 0.
+Otherwise, the wording "only solid gain" is removed from the documentation.
 
-## Non réalisé dans cette passe (délai de rendu)
+## Not done in this pass (submission deadline)
 
-- ~~**E6** n'est pas lancé~~ : voir l'addendum ci-dessous.
-- **Cinq seeds** pour RF, EBM, CatBoost et XGBoost (cf. E7b).
-- **E7c**, la CV en ordre chronologique.
-- **Second passage** pour le contrôle de déterminisme de E5 et E7 (le
-  déterminisme est vérifié par l'ancrage seed 42 et par les tests existants).
+- ~~**E6** is not run~~: see the addendum below.
+- **Five seeds** for RF, EBM, CatBoost and XGBoost (see E7b).
+- **E7c**, the CV in chronological order.
+- **Second pass** for the determinism check of E5 and E7 (determinism is checked
+  by the seed-42 anchor and by the existing tests).
 
-Ces points figurent comme limites dans le journal.
+These points appear as limitations in the diary.
 
-## Addendum du 10/12/2026 (commité avant le calcul de E6)
+## Addendum of 2026-12-10 (committed before computing E6)
 
-E6 coûte peu de calcul (réseaux seuls sur le split pseudo) : il est finalement
-lancé, en version réduite.
+E6 costs little compute (single networks on the pseudo split): it is run after
+all, in a reduced version.
 
-**E6 — learning rate, capacité, refit.** Split pseudo (apprentissage 1994,
-évaluation 1995). Chaque bras est un **réseau seul** (`n_seeds=1`), aux seeds
-42, 100, 200, 300 et 400, avec suivi époque par époque (`record_history=True`).
-Un seul facteur change à la fois autour de v2 :
-- learning rate ∈ {3e-4, 1e-3, 3e-3}, plus v2 (0,0066) ;
-- couches ∈ {[16], [64], [128, 64]}, plus v2 ([256, 128]) ;
-- `refit_full=False`, plus v2 (`True`) ;
-- `pos_weight=1`, plus v2 (≈ 15). Ce facteur est ajouté pour expliquer la
-  remontée de la loss de validation.
+**E6 — learning rate, capacity, refit.** Pseudo split (training on 1994,
+evaluation on 1995). Each arm is a **single network** (`n_seeds=1`), at seeds
+42, 100, 200, 300 and 400, with epoch-by-epoch tracking (`record_history=True`).
+Only one factor changes at a time around v2:
+- learning rate ∈ {3e-4, 1e-3, 3e-3}, plus v2 (0.0066);
+- layers ∈ {[16], [64], [128, 64]}, plus v2 ([256, 128]);
+- `refit_full=False`, plus v2 (`True`);
+- `pos_weight=1`, plus v2 (≈ 15). This factor is added to explain the rise of
+  the validation loss.
 
-**Question descriptive, sans règle de sélection.** Quel facteur explique la
-remontée de la loss de validation du modèle final (jusqu'à ×8 son minimum dans
-`final_history.csv`) ? Lecture prévue : on compare, par bras, la médiane du
-rapport « loss de validation finale / minimum », l'époque du minimum de la
-loss et la PR-AUC 1995. Hypothèse : la remontée vient surtout de `pos_weight≈15`
-et du learning rate élevé (sur-confiance rapide), pas de la capacité. Aucun
-résultat de E6 ne modifie un modèle ni n'est évalué sur 1996.
+**Descriptive question, without a selection rule.** Which factor explains the
+rise of the validation loss of the final model (up to ×8 its minimum in
+`final_history.csv`)? Planned reading: we compare, per arm, the median of the
+ratio "final validation loss / minimum", the epoch of the loss minimum and the
+1995 PR-AUC. Hypothesis: the rise comes mainly from `pos_weight≈15` and the high
+learning rate (fast over-confidence), not from capacity. No E6 result changes a
+model or is evaluated on 1996.
