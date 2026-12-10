@@ -544,9 +544,11 @@ comme piste v3 : embeddings, [64], lr 1e-3, dropout 0,3, weight decay 1e-4,
   La CV en vrai ordre chronologique (E7c) est reportée.
 - Les autres familles n'ont qu'un run en CV : leur variance n'est pas mesurée
   (E7b fait varier le seul MLP).
-- E5 à E7 n'ont été exécutés qu'une fois. Le déterminisme est contrôlé par
-  l'ancrage seed 42 (identique à l'octet près) et par la relance de E0 à E4,
-  identique aux CSV d'origine, pas par un second passage complet.
+- Déterminisme : deux exécutions complètes de E5, E6, E7 et du bootstrap
+  donnent des CSV identiques à l'octet près (`make nn-audit-determinism`, durées
+  exclues), sur la même machine. La relance de E0 à E4 reproduit les CSV
+  d'origine, et la seed 42 de E5 reproduit la CV v2 publiée. Sur une autre
+  machine, seuls les ordres de grandeur sont attendus (cf. constat I, RF).
 - Durées (`timings.csv`, macOS arm64, 6 processus en parallèle) : un fit
   d'ensemble v2 (5 réseaux et refit) prend environ 37 s par fold en médiane.
   Une CV v2 complète demande donc environ 2,5 min. Les autres familles n'ont
