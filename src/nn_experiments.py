@@ -153,7 +153,9 @@ class PlainMLPClassifier(ClassifierMixin, BaseEstimator):
     catégories : ici une matrice dense déjà encodée en one-hot et standardisée.
 
     - ``early_stopping`` : si ``True``, choisit l'époque sur la PR-AUC de la
-      validation (fin temporelle du train) et restaure les meilleurs poids. Si
+      validation (les ``validation_fraction`` dernières lignes du train dans
+      l'ordre de ``PolicyNumber``, qui n'est pas chronologique à l'intérieur
+      d'une année) et restaure les meilleurs poids. Si
       ``False`` (MLP de départ E0), entraîne exactement ``max_epochs`` époques et
       garde les poids finaux — on observe alors le surapprentissage dans
       ``history_``.
@@ -986,13 +988,16 @@ def generate_report(experiments: list[str]) -> None:
         "indépendante demanderait un troisième jeu temporel (hors du périmètre, 1996 "
         "restant interdit ici).\n",
         "- **Aucun impact sur le déploiement.** Ces expériences ne modifient PAS la "
-        "configuration retenue en v2 (embeddings tunés, 5 seeds, PR-AUC CV ≈ 0.154, "
-        "reproduite ci-dessus). `min_epochs` / l'arrêt précoce robuste restent une "
-        "**piste d'amélioration** à valider dans le protocole v2, pas un changement "
-        "du modèle déployé.\n",
-        "- **Petite validation bruitée.** L'arrêt précoce s'appuie sur la fin "
-        "temporelle du train (≈ 15 % de 1994), peu de fraudes : d'où la forte "
-        "variance entre seeds des bras à arrêt précoce sans chauffe.\n",
+        "configuration retenue en v2 (embeddings tunés, 5 seeds, PR-AUC CV ≈ 0.154 "
+        "à la seed 42, reproduite ci-dessus ; sa dispersion entre seeds est mesurée "
+        "par E7, `audit_results.md`). `min_epochs` / l'arrêt précoce robuste restent "
+        "une **piste d'amélioration** pour une v3, pas un changement du modèle "
+        "déployé.\n",
+        "- **Petite validation bruitée.** L'arrêt précoce s'appuie sur les 15 % "
+        "dernières lignes du train dans l'ordre de `PolicyNumber` (qui n'est pas "
+        "chronologique à l'intérieur d'une année : ces lignes couvrent les 12 mois "
+        "de 1994), peu de fraudes : d'où la forte variance entre seeds des bras à "
+        "arrêt précoce sans chauffe.\n",
     ]
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
     REPORT_PATH.write_text("\n".join(parts), encoding="utf-8")

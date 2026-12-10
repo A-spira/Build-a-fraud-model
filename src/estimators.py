@@ -14,8 +14,9 @@ les colonnes texte des catégories nominales.
   son argument ``cat_features``, ce qui casse ``sklearn.base.clone`` ; ici les
   colonnes catégorielles sont détectées au ``fit`` (colonnes texte).
 - ``EmbeddingMLPClassifier`` : réseau de neurones avec embeddings de
-  catégories (Guo & Berkhahn, 2016), arrêt précoce sur la fin temporelle du
-  train, moyenne de plusieurs seeds.
+  catégories (Guo & Berkhahn, 2016), arrêt précoce sur les dernières lignes
+  du train dans l'ordre de ``PolicyNumber`` (pas chronologique à l'intérieur
+  d'une année), moyenne de plusieurs seeds.
 - ``RankAverageClassifier`` : ensemble à composition fixée ; moyenne des rangs
   (fonction de répartition empirique de chaque membre sur son train).
 - ``StageASMOTENC`` + ``ResampledClassifier`` : ablation SMOTE-NC, appliquée
@@ -170,11 +171,13 @@ class EmbeddingMLPClassifier(ClassifierMixin, BaseEstimator):
     - Numériques (codes ordinaux, âge) : standardisées avec les statistiques
       de la partie apprentissage.
     - Arrêt précoce : les ``validation_fraction`` dernières lignes du train
-      (les plus récentes, les lignes étant triées par ``PolicyNumber``)
-      servent à choisir le nombre d'époques sur la PR-AUC. Avec
+      dans l'ordre de ``PolicyNumber`` servent à choisir le nombre d'époques
+      sur la PR-AUC. Cet ordre suit les années mais n'est PAS chronologique à
+      l'intérieur d'une année (corrélation mois/PolicyNumber ≈ 0,08 en 1994) :
+      cette validation couvre les 12 mois de la dernière année du train. Avec
       ``refit_full``, chaque réseau est ensuite réentraîné sur tout le train
-      pendant ce nombre d'époques : les sinistres les plus récents ne sont pas
-      perdus pour l'apprentissage.
+      pendant ce nombre d'époques : les lignes de validation ne sont pas
+      perdues pour l'apprentissage.
     - ``n_seeds`` réseaux (seeds ``random_state + i``) sont moyennés : un seul
       réseau varie trop d'une initialisation à l'autre sur 700 fraudes.
     - CPU, un thread (entraînement et inférence, cf. ``torch_single_thread``) :
@@ -442,9 +445,9 @@ class StageASMOTENC(BaseEstimator):
       valeur observée la plus proche dans le train : la ligne synthétique garde
       une modalité qui existe (y compris après fusion des modalités rares).
     - Les lignes synthétiques sont placées EN TÊTE, avant les plus anciennes,
-      et les lignes réelles gardent leur ordre temporel à la fin. Un estimateur
-      qui valide sur la fin de son train (le réseau de neurones) valide ainsi
-      sur des lignes réelles et récentes, jamais sur des fraudes synthétiques.
+      et les lignes réelles gardent leur ordre (``PolicyNumber``) à la fin. Un
+      estimateur qui valide sur la fin de son train (le réseau de neurones)
+      valide ainsi sur des lignes réelles, jamais sur des fraudes synthétiques.
     - Même schéma de types en sortie qu'en entrée (l'étage B sélectionne ses
       colonnes par type).
     """

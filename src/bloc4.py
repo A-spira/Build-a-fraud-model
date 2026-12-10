@@ -85,7 +85,8 @@ def raw_split(cfg: dict[str, Any]) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Train (1994-95) et holdout (1996) aux colonnes BRUTES du CSV, triés.
 
     Réutilise le contrat du bloc 2 (``features``) : la sentinelle '0' des dates
-    est déjà NaN, les lignes sont triées par PolicyNumber (ordre temporel).
+    est déjà NaN, les lignes sont triées par PolicyNumber (ordre des années ;
+    pas chronologique à l'intérieur d'une année).
     """
     v2_cfg = F.load_config(path(cfg, "v2_config"))
     df = F.load_model_frame(path(cfg, "data"))

@@ -23,7 +23,7 @@ N_SUB = 2000
 
 @pytest.fixture(scope="module")
 def pseudo(frame, cfg_v2):
-    """Petit sous-ensemble du split pseudo (1994 -> 1995), ordre temporel gardé."""
+    """Petit sous-ensemble du split pseudo (1994 -> 1995), ordre PolicyNumber gardé."""
     train, test = F.temporal_split(frame, cfg_v2, pseudo=True)
     Xtr, ytr = F.split_xy(train)
     Xte, yte = F.split_xy(test)

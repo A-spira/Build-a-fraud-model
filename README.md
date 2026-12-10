@@ -128,8 +128,9 @@ Calibration, seuil opérationnel, diagnostic, weak slices, SHAP et API, autour d
 pipeline **déployé** (Random Forest calibrée), de son **benchmark** (règle métier)
 et de son **challenger** (réseau). Choix **pré-enregistrés** sur 1994-95 / OOF
 1995 ([`reports/bloc4_decisions.md`](reports/bloc4_decisions.md),
-[`configs/bloc4.yaml`](configs/bloc4.yaml)) ; 1996 lu une seule fois pour
-rapporter, avec IC bootstrap. Le garde-fou `tracking.check_preregistered` refuse
+[`configs/bloc4.yaml`](configs/bloc4.yaml)) ; 1996 relu une fois pour ce bloc,
+pour rapporter, avec IC bootstrap (holdout non vierge : déjà lu en v1 puis en v2,
+cf. [`reports/bloc2_v2_decisions.md`](reports/bloc2_v2_decisions.md) §0). Le garde-fou `tracking.check_preregistered` refuse
 de lire 1996 tant que ces fichiers ne sont pas commités.
 
 ## Reproduire

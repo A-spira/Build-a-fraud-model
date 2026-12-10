@@ -292,7 +292,8 @@ baseline métier 0,154 ± 0,022 ; prior 0,062 ± 0,006.
 **Déclaration honnête** (décisions v2 §0) : 1996 avait déjà été lu en v1 et a
 motivé la v2 ; en v2, 1996 est donc une **confirmation**, pas une estimation
 vierge. Garde-fous : règle v2 commitée avant toute CV complète v2, sélection
-sur la CV seule écrite sur disque avant de lire 1996, 1996 relu une seule fois,
+sur la CV seule écrite sur disque avant de lire 1996, 1996 relu une fois en v2
+(une lecture par version du protocole),
 **pas de v3 sélectionnée au vu de 1996**.
 
 ### Protocole v2 (`configs/bloc2_v2.yaml`, figé au commit `29d1e28`)
