@@ -170,3 +170,41 @@ them.
 E7 are a **reproduction on another platform**, not a replication with an
 independent draw. Only the seeds and arms listed above bring new random draws.
 The decision rule, written before our own numbers, is unaffected.
+
+## Addendum of 2026-12-10 (second audit) — claims bootstrap for E5, written before computing it
+
+**Honest status: post-hoc.** This analysis is decided after E5 was computed and
+published, and the second audit has already communicated its result. It is
+written down here, before we run our own code, only to fix the method; it is
+not a blind test.
+
+**Why.** The "n SE" of E5 only measure the noise **between ensembles**: the
+claims of 1995 in each fold are held fixed. This is the error that bootstrap D
+corrects for E1 and E3.
+
+**Data.** `reports/nn/results/E5_predictions.csv.gz` (out-of-fold
+probabilities of each arm, ensemble seed and fold; no retraining, no 1996).
+
+**Statistic.** For each arm: PR-AUC of each ensemble on each fold, averaged
+over the 4 folds, then over the ensembles. Gap = arm − `v2`, for the 4 other
+arms.
+
+**Method.** B = 2000 draws, `numpy` generator with seed 2026. At each draw:
+(i) the claims are resampled **within each fold**, stratified by class, with the
+same indices for all arms (paired); (ii) the 5 ensembles of each arm are
+resampled with replacement, independently between arms. Two 95 % CIs
+(percentiles) side by side: **seeds only** (claims fixed) and **seeds + claims**.
+Output: `reports/nn/results/bootstrap_E5.csv`.
+
+**Reading rule.** A gap is called "robust to seed and claim noise, within this
+protocol" only if the **seeds + claims** CI excludes 0. Otherwise it is
+"not demonstrated". In both cases, the known bias remains: v2 was tuned on these
+same folds, and the bootstrap does not correct this bias. No model changes
+(the v2 MLP stays the compared MLP).
+
+**E6, related note.** The E6 reading planned above ("final validation loss /
+minimum") compares trainings of different lengths, because early stopping ends
+them at different epochs. The second audit adds, post-hoc, the rise **at equal
+epoch** (loss at epoch H / minimum up to H, H = the shortest training among all
+networks, plus H = 10 and 15), computed from `E6_history.csv` without
+retraining.
