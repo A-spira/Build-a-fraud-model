@@ -12,8 +12,9 @@ English version, after normalising the number format:
 The comparison is on **sets** of distinct numbers (a concise rewrite may quote
 a number fewer times). The only differences allowed are numbers added or
 removed by points 1 to 5 of the second audit; each one is printed with its
-justification. Numbers added that come from the new CSVs (``bootstrap_E5.csv``,
-the equal-epoch columns of ``E6_summary.csv``) are justified automatically, at
+justification. Numbers added that come from the new audit CSVs (``bootstrap_E5.csv``,
+``bootstrap_D.csv``, the equal-epoch columns of ``E6_summary.csv``, and the
+per-seed MLP CV PR-AUC of ``E7_selection.csv``) are justified automatically, at
 any rounding from 1 to 4 decimals. The script exits with status 1 if any
 difference is unjustified.
 
@@ -132,6 +133,15 @@ def auto_justified() -> dict[str, str]:
         e6 = pd.read_csv(RESULTS / "E6_summary.csv")
         cols = [c for c in e6.columns if c.startswith("val_loss_rise_at") or c == "n_epochs_median"]
         sources.append(("point 2: E6_summary.csv, equal-epoch columns", e6[cols].to_numpy().ravel()))
+    if (RESULTS / "bootstrap_D.csv").exists():
+        d = pd.read_csv(RESULTS / "bootstrap_D.csv")
+        sources.append(("point 4: bootstrap_D.csv, seeds + claims CI next to the effect rows",
+                        d[["delta", "ci_seeds_low", "ci_seeds_high", "ci_seeds_claims_low",
+                           "ci_seeds_claims_high"]].to_numpy().ravel()))
+    if (RESULTS / "E7_selection.csv").exists():
+        e7 = pd.read_csv(RESULTS / "E7_selection.csv")
+        sources.append(("point 1/5: E7_selection.csv, MLP CV PR-AUC per seed",
+                        e7[["mlp_cv_pr_auc"]].to_numpy().ravel()))
     for reason, values in sources:
         for v in values:
             for d in range(0, 5):
