@@ -143,3 +143,30 @@ ratio "final validation loss / minimum", the epoch of the loss minimum and the
 1995 PR-AUC. Hypothesis: the rise comes mainly from `pos_weight≈15` and the high
 learning rate (fast over-confidence), not from capacity. No E6 result changes a
 model or is evaluated on 1996.
+
+## Addendum of 2026-12-10 (second audit) — correction: the seeds were not new
+
+Two sentences above are **false**. They stay visible; this addendum corrects
+them.
+
+- "with other seeds" (section *Honest status*; French original: « avec d'autres
+  seeds »);
+- "The other four seeds are new." (section *E5*; French original: « Les quatre
+  autres seeds sont nouvelles. »).
+
+**Seeds actually used by the independent audit's pilots** (Linux):
+- v2 MLP: ensembles at seeds 42, 100, 200, 300, 400, 500, 600 and 700;
+- recommended configuration (`reco_journal`) and v2 + warm-up + `pos_weight=1`
+  (`v2+chauffe10+pos_weight1`): seeds 42, 100, 200, 300 and 400.
+
+**What is actually new in E5 and E7:**
+- seeds 800 and 900 in E7 (the two v2 ensembles the audit had not run);
+- the arms "warm-up only" (`v2+chauffe10`) and "`pos_weight=1` only"
+  (`v2+pos_weight1`) in E5;
+- the platform: macOS (Darwin arm64) instead of Linux.
+
+**Consequence.** For the arms and seeds shared with the audit (v2 at seeds 42 to
+700, `reco_journal` and `v2+chauffe10+pos_weight1` at seeds 42 to 400), E5 and
+E7 are a **reproduction on another platform**, not a replication with an
+independent draw. Only the seeds and arms listed above bring new random draws.
+The decision rule, written before our own numbers, is unaffected.
