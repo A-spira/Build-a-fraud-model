@@ -24,7 +24,7 @@ CONFIG_B4 := configs/bloc4.yaml
         holdout-v2 report-v2 determinism-v2 night-v2 decision-v2 \
         rf-pipeline calibrate threshold diagnostic slices explain decision-bloc4 \
         determinism-bloc4 serve test-api nn-experiments nn-smoke nn-notebook \
-        nn-audit nn-e5 nn-e7 nn-bootstrap nn-audit-smoke
+        nn-audit nn-e5 nn-e6 nn-e7 nn-bootstrap nn-audit-smoke
 
 install:
 	$(PYTHON) -m venv $(VENV)
@@ -176,7 +176,10 @@ nn-e7:
 nn-bootstrap:
 	$(PY) src/nn_audit.py --exp bootstrap
 
-nn-audit: nn-e5 nn-e7 nn-bootstrap
+nn-e6:
+	$(PY) src/nn_audit.py --exp E6
+
+nn-audit: nn-e5 nn-e6 nn-e7 nn-bootstrap
 
 nn-audit-smoke:
 	$(PY) src/nn_audit.py --exp all --smoke

@@ -115,12 +115,33 @@ la documentation.
 
 ## Non réalisé dans cette passe (délai de rendu)
 
-- **E6** (learning rate, capacité, `refit_full`) n'est pas lancé. La remontée de
-  la loss de validation du modèle final est expliquée à partir de
-  `final_history.csv`, déjà commité.
+- ~~**E6** n'est pas lancé~~ : voir l'addendum ci-dessous.
 - **Cinq seeds** pour RF, EBM, CatBoost et XGBoost (cf. E7b).
 - **E7c**, la CV en ordre chronologique.
 - **Second passage** pour le contrôle de déterminisme de E5 et E7 (le
   déterminisme est vérifié par l'ancrage seed 42 et par les tests existants).
 
 Ces points figurent comme limites dans le journal.
+
+## Addendum du 10/12/2026 (commité avant le calcul de E6)
+
+E6 coûte peu de calcul (réseaux seuls sur le split pseudo) : il est finalement
+lancé, en version réduite.
+
+**E6 — learning rate, capacité, refit.** Split pseudo (apprentissage 1994,
+évaluation 1995). Chaque bras est un **réseau seul** (`n_seeds=1`), aux seeds
+42, 100, 200, 300 et 400, avec suivi époque par époque (`record_history=True`).
+Un seul facteur change à la fois autour de v2 :
+- learning rate ∈ {3e-4, 1e-3, 3e-3}, plus v2 (0,0066) ;
+- couches ∈ {[16], [64], [128, 64]}, plus v2 ([256, 128]) ;
+- `refit_full=False`, plus v2 (`True`) ;
+- `pos_weight=1`, plus v2 (≈ 15). Ce facteur est ajouté pour expliquer la
+  remontée de la loss de validation.
+
+**Question descriptive, sans règle de sélection.** Quel facteur explique la
+remontée de la loss de validation du modèle final (jusqu'à ×8 son minimum dans
+`final_history.csv`) ? Lecture prévue : on compare, par bras, la médiane du
+rapport « loss de validation finale / minimum », l'époque du minimum de la
+loss et la PR-AUC 1995. Hypothèse : la remontée vient surtout de `pos_weight≈15`
+et du learning rate élevé (sur-confiance rapide), pas de la capacité. Aucun
+résultat de E6 ne modifie un modèle ni n'est évalué sur 1996.

@@ -246,6 +246,124 @@ def selection_sensitivity(runs: pd.DataFrame, cfg: dict[str, Any]) -> pd.DataFra
 
 
 # --------------------------------------------------------------------------- #
+# E6 — learning rate, capacité, refit (split pseudo 1994 -> 1995, réseaux seuls)
+# --------------------------------------------------------------------------- #
+E6_SEEDS = [42, 100, 200, 300, 400]
+
+
+def e6_arms() -> list[dict[str, Any]]:
+    """Un facteur à la fois autour de v2 ; chaque bras = un réseau seul par seed
+    (``n_seeds=1``) : la remontée de la loss se lit réseau par réseau."""
+    v2 = {**NN.retained_mlp_params(), "n_seeds": 1, "refit_full": True}
+    arms = [dict(factor="référence", value="v2", params=v2)]
+    for lr in (3e-4, 1e-3, 3e-3):
+        arms.append(dict(factor="learning_rate", value=f"{lr:g}",
+                         params={**v2, "learning_rate": lr}))
+    for layers in ([16], [64], [128, 64]):
+        arms.append(dict(factor="hidden_layers", value=str(layers),
+                         params={**v2, "hidden_layers": layers}))
+    arms.append(dict(factor="refit_full", value="False", params={**v2, "refit_full": False}))
+    arms.append(dict(factor="pos_weight", value="1", params={**v2, "pos_weight": 1.0}))
+    for a in arms:
+        a["arm"] = "v2" if a["factor"] == "référence" else f"{a['factor']}={a['value']}"
+    return arms
+
+
+def fit_e6(arm: dict[str, Any], seed: int, frames: tuple, cfg: dict[str, Any]) -> dict[str, Any]:
+    Xtr, ytr, Xte, yte = frames
+    pipe = NN.embedding_pipeline(Xtr.columns, cfg, arm["params"], seed=seed, record_history=True)
+    start = time.perf_counter()
+    pipe.fit(Xtr, ytr)
+    seconds = time.perf_counter() - start
+    clf = pipe.named_steps["clf"]
+    proba = pipe.predict_proba(Xte)[:, 1]
+    train_p = pipe.predict_proba(Xtr)[:, 1]
+    hist = pd.DataFrame(clf.history_, columns=NN.HISTORY_COLS)
+    hist.insert(0, "arm", arm["arm"])
+    return {"arm": arm["arm"], "factor": arm["factor"], "value": arm["value"], "seed": seed,
+            "test_pr_auc": float(average_precision_score(yte, proba)),
+            "test_roc_auc": float(roc_auc_score(yte, proba)),
+            "test_mean_proba": float(proba.mean()),
+            "train_pr_auc": float(average_precision_score(ytr, train_p)),
+            "best_epoch": int(clf.best_epochs_[0]),
+            "_hist": hist, "_proba": proba, "_seconds": seconds}
+
+
+def run_e6(cfg: dict[str, Any], smoke: bool) -> None:
+    frames = NN.load_pseudo_split(cfg)                 # 1994 / 1995, assert_no_1996
+    arms = e6_arms()
+    if smoke:
+        for a in arms:
+            a["params"] = {**a["params"], "max_epochs": 6, "patience": 2}
+    seeds = E6_SEEDS[:2] if smoke else E6_SEEDS
+    res = Parallel(n_jobs=NN.N_JOBS)(delayed(fit_e6)(a, s, frames, cfg)
+                                     for a in arms for s in seeds)
+    runs = pd.DataFrame([{k: v for k, v in r.items() if not k.startswith("_")} for r in res])
+    hist = pd.concat([r["_hist"] for r in res], ignore_index=True)
+    # Remontée de la loss de validation : dernière époque / minimum, par réseau.
+    g = hist.groupby(["arm", "seed"], sort=False)["val_loss"]
+    rise = (g.last() / g.min()).rename("val_loss_last_over_min").reset_index()
+    runs = runs.merge(rise, on=["arm", "seed"], how="left")
+    runs = runs.merge(hist.loc[g.idxmin(), ["arm", "seed", "epoch"]]
+                      .rename(columns={"epoch": "epoch_val_loss_min"}), on=["arm", "seed"])
+    summary = (runs.groupby(["arm", "factor", "value"], sort=False)
+               .agg(n_runs=("seed", "size"), test_pr_auc_mean=("test_pr_auc", "mean"),
+                    test_pr_auc_std=("test_pr_auc", "std"),
+                    train_pr_auc_mean=("train_pr_auc", "mean"),
+                    test_mean_proba_mean=("test_mean_proba", "mean"),
+                    best_epoch_median=("best_epoch", "median"),
+                    epoch_val_loss_min_median=("epoch_val_loss_min", "median"),
+                    val_loss_rise_median=("val_loss_last_over_min", "median"),
+                    val_loss_rise_max=("val_loss_last_over_min", "max"))
+               .reset_index())
+    NN.RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    runs.to_csv(NN.RESULTS_DIR / "E6_runs.csv", index=False)
+    hist.to_csv(NN.RESULTS_DIR / "E6_history.csv", index=False)
+    summary.to_csv(NN.RESULTS_DIR / "E6_summary.csv", index=False)
+    policy = frames[2]["PolicyNumber"].to_numpy()
+    yte = np.asarray(frames[3]).astype(int)
+    pd.concat([pd.DataFrame({"arm": r["arm"], "seed": r["seed"], "PolicyNumber": policy, "y": yte,
+                             "proba": r["_proba"]}) for r in res], ignore_index=True).to_csv(
+        NN.RESULTS_DIR / "E6_predictions.csv.gz", index=False, compression=NN.GZIP)
+    NN.write_timings("E6", [{"variant": r["arm"], "seed": r["seed"], "fold": "",
+                             "fit_seconds": round(r["_seconds"], 3)} for r in res])
+    plot_e6(hist, summary)
+    print(summary.to_string(index=False))
+
+
+def plot_e6(hist: pd.DataFrame, summary: pd.DataFrame) -> None:
+    """Courbes médianes (sur les seeds) par bras : loss train/val (log), PR-AUC de
+    validation, norme moyenne des gradients. Un panneau par facteur."""
+    import matplotlib.pyplot as plt
+    factors = ["learning_rate", "hidden_layers", "refit_full", "pos_weight"]
+    fig, axes = plt.subplots(3, len(factors), figsize=(4.4 * len(factors), 9.5), squeeze=False,
+                             sharex="col")
+    for j, fac in enumerate(factors):
+        arms = ["v2"] + summary.loc[summary["factor"] == fac, "arm"].tolist()
+        for i, a in enumerate(arms):
+            h = hist[hist["arm"] == a].groupby("epoch").median(numeric_only=True)
+            h = h[hist[hist["arm"] == a].groupby("epoch").size() >= 3]    # >= 3 seeds en cours
+            c = plt.get_cmap("tab10")(i)
+            axes[0, j].plot(h.index, h["train_loss"], color=c, ls=":", lw=1.1)
+            axes[0, j].plot(h.index, h["val_loss"], color=c, lw=1.6, label=a)
+            axes[1, j].plot(h.index, h["val_pr_auc"], color=c, lw=1.4)
+            axes[2, j].plot(h.index, h["grad_norm_mean"], color=c, lw=1.4)
+        axes[0, j].set_yscale("log")
+        axes[0, j].set_title(f"facteur : {fac}", fontsize=10)
+        axes[0, j].legend(fontsize=7)
+        axes[2, j].set_xlabel("époque")
+    axes[0, 0].set_ylabel("loss BCE pondérée (log)\ntrain ··· / validation —")
+    axes[1, 0].set_ylabel("PR-AUC de validation")
+    axes[2, 0].set_ylabel("norme moyenne des gradients")
+    fig.suptitle("E6 — autour de v2, un facteur à la fois (médiane de 5 réseaux seuls, "
+                 "époques où ≥ 3 réseaux tournent encore), 1994 → 1995", fontsize=10)
+    fig.tight_layout(rect=(0, 0, 1, 0.97))
+    NN.FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+    fig.savefig(NN.FIGURES_DIR / "E6.png", dpi=120)
+    plt.close(fig)
+
+
+# --------------------------------------------------------------------------- #
 # Bootstrap D
 # --------------------------------------------------------------------------- #
 def _stratified_idx(rng: np.random.Generator, pos: np.ndarray, neg: np.ndarray) -> np.ndarray:
@@ -392,6 +510,20 @@ def generate_audit_report() -> None:
                   "seeds + sinistres exclut 0.\n",
                   _md_table(b, ["comparaison", "delta", "IC seeds seules",
                                 "IC seeds + sinistres", "gain solide"]), ""]
+    if (R / "E6_summary.csv").exists():
+        e6 = pd.read_csv(R / "E6_summary.csv")
+        parts += ["\n## E6 — learning rate, capacité, refit (1994 → 1995, réseaux seuls)\n",
+                  "Un facteur à la fois autour de v2 ; 5 réseaux seuls (`n_seeds=1`) par bras. "
+                  "`val_loss_rise` = loss de validation à la dernière époque / son minimum "
+                  "(par réseau). Source `E6_summary.csv`, figure `figures/E6.png`.\n",
+                  "![E6](figures/E6.png)\n",
+                  _md_table(e6, ["arm", "n_runs", "test_pr_auc_mean", "test_pr_auc_std",
+                                 "train_pr_auc_mean", "test_mean_proba_mean",
+                                 "best_epoch_median", "epoch_val_loss_min_median",
+                                 "val_loss_rise_median", "val_loss_rise_max"],
+                            {"n_runs": "d", "best_epoch_median": ".0f",
+                             "epoch_val_loss_min_median": ".0f",
+                             "val_loss_rise_median": ".1f", "val_loss_rise_max": ".1f"}), ""]
     if NN.TIMINGS_PATH.exists():
         t = pd.read_csv(NN.TIMINGS_PATH)
         g = (t.groupby(["experiment", "variant"], sort=False)["fit_seconds"]
@@ -416,7 +548,7 @@ def generate_audit_report() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Extension NN — expériences d'audit.")
-    parser.add_argument("--exp", default="all", help="E5|E7|bootstrap|report|all")
+    parser.add_argument("--exp", default="all", help="E5|E6|E7|bootstrap|report|all")
     parser.add_argument("--smoke", action="store_true", help="version rapide (build/nn_smoke)")
     args = parser.parse_args()
     cfg = F.load_config(NN.CONFIG_PATH)
@@ -426,6 +558,8 @@ def main() -> None:
         run_e5(cfg, args.smoke)
     if args.exp in ("E7", "all"):
         run_e7(cfg, args.smoke)
+    if args.exp in ("E6", "all"):
+        run_e6(cfg, args.smoke)
     if args.exp in ("bootstrap", "all"):
         run_bootstrap(args.smoke)
     generate_audit_report()
