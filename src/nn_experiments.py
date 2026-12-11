@@ -1,37 +1,36 @@
-"""Extension « Neural Networks » — journal d'expériences reproductible.
+"""The "Neural Networks" extension — reproducible experiment diary.
 
-Ce module N'intervient PAS dans la sélection v2 / bloc 4. Il construit le
-matériel du journal d'expériences du bloc 5 : un MLP de départ, puis une suite
-d'expériences contrôlées (une seule chose change à la fois), chacune
-instrumentée époque par époque.
+This module plays NO part in the v2 / block 4 selection. It builds the material
+of the block 5 experiment diary: a starter MLP, then a series of controlled
+experiments (one thing changes at a time), each instrumented epoch by epoch.
 
-Protocole d'évaluation (corrigé) : chaque bras de E0 à E3 est évalué sur
-``SEEDS`` runs INDÉPENDANTS (un réseau par run, ``n_seeds=1``) ; on rapporte la
-moyenne ± l'écart-type entre seeds. Un écart entre deux bras n'est un « effet »
-que si ``|Δ|`` dépasse 2 erreurs-types de la différence de deux moyennes
-``ES = sqrt(σa²/na + σb²/nb)``, sinon il est « non distinguable du bruit » ; le
-rapport affiche le nombre d'écarts-types. E4 compare « 1 réseau » (distribution
-sur les seeds) à « la moyenne de 5 réseaux » (un run, ``n_seeds=5``) : c'est une
-valeur unique face à une dispersion, donc SANS verdict de bruit.
+Evaluation protocol (corrected): each arm of E0 to E3 is evaluated on ``SEEDS``
+INDEPENDENT runs (one network per run, ``n_seeds=1``); we report the mean ± the
+standard deviation (SD) across seeds. A gap between two arms is an "effect" only
+if ``|Δ|`` exceeds 2 standard errors of the difference of two means,
+``SE = sqrt(σa²/na + σb²/nb)``; otherwise it is "indistinguishable from noise".
+The report shows the number of standard errors. E4 compares "1 network"
+(distribution over the seeds) with "the mean of 5 networks" (one run,
+``n_seeds=5``): a single value against a spread, hence NO noise verdict.
 
-Garde-fous (RÈGLES de l'extension) :
-- 1996 n'est JAMAIS utilisé : toutes les expériences tournent sur le split
-  « pseudo » (apprentissage 1994, évaluation 1995) ; la confirmation finale
-  tourne sur la CV ancrée restreinte à <= 1995. ``assert_no_1996`` vérifie
-  chaque cadre de données qui entre dans une expérience.
-- Prétraitement partagé : étage A (``features.build_clean_stage``) commun, puis
-  étage B « one-hot » (MLP tabulaire) ou « native » (embeddings).
-- Déterminisme : seeds fixées, CPU, un seul thread torch.
-- Chaque chiffre des rapports vient d'un CSV de ``reports/nn/results``, jamais
-  recopié à la main. ``experiments_results.md`` est RÉGÉNÉRÉ ; Observation /
-  Résultat / Lecture sont remplis depuis les CSV ; Hypothèse / Action /
-  Conclusion renvoient aux sections de ``reports/nn/diary.md`` (le journal).
+Safeguards (RULES of the extension):
+- 1996 is NEVER used: every experiment runs on the "pseudo" split (training on
+  1994, evaluation on 1995); the final confirmation runs on the anchored CV
+  restricted to <= 1995. ``assert_no_1996`` checks every data frame that enters
+  an experiment.
+- Shared preprocessing: common stage A (``features.build_clean_stage``), then
+  stage B, "one-hot" (tabular MLP) or "native" (embeddings).
+- Determinism: fixed seeds, CPU, a single torch thread.
+- Every number in the reports comes from a CSV in ``reports/nn/results``, never
+  copied by hand. ``experiments_results.md`` is REGENERATED; Observation /
+  Result / Reading are filled from the CSVs; Hypothesis / Action / Conclusion
+  point to the sections of ``reports/nn/diary.md`` (the diary).
 
-Usage :
-    python src/nn_experiments.py --exp E0        # une expérience
-    python src/nn_experiments.py --exp all       # E0..E4 + confirmation finale
-    python src/nn_experiments.py --exp all --smoke   # version rapide (CI)
-    python src/nn_experiments.py --exp regen     # figures E2/E3 + rapport depuis les CSV (sans réentraîner)
+Usage:
+    python src/nn_experiments.py --exp E0        # one experiment
+    python src/nn_experiments.py --exp all       # E0..E4 + final confirmation
+    python src/nn_experiments.py --exp all --smoke   # quick version (CI)
+    python src/nn_experiments.py --exp regen     # all E0-E4 figures + report from the CSVs (no retraining)
 """
 from __future__ import annotations
 
@@ -70,31 +69,31 @@ import models as M  # noqa: E402
 
 PROJECT_ROOT = eda.PROJECT_ROOT
 CONFIG_PATH = PROJECT_ROOT / "configs" / "bloc2_v2.yaml"
-FEATURE_SET = "fs_basepolicy"               # feature set de référence (comme au déploiement)
+FEATURE_SET = "fs_basepolicy"               # reference feature set (as in deployment)
 MLFLOW_EXPERIMENT = "nn-extension"
 
-# 5 runs indépendants (un réseau chacun) pour estimer moyenne et bruit.
+# 5 independent runs (one network each) to estimate the mean and the noise.
 SEEDS = [0, 1, 2, 3, 4]
 
 RESULTS_DIR = PROJECT_ROOT / "reports" / "nn" / "results"
 FIGURES_DIR = PROJECT_ROOT / "reports" / "nn" / "figures"
 REPORT_PATH = PROJECT_ROOT / "reports" / "nn" / "experiments_results.md"
 
-# Colonnes de l'historique par époque (identiques à EmbeddingMLPClassifier).
+# Columns of the per-epoch history (identical to EmbeddingMLPClassifier).
 HISTORY_COLS = ["seed", "epoch", "train_loss", "val_loss", "val_pr_auc", "val_roc_auc",
                 "grad_norm_mean", "grad_norm_max", "val_mean_proba"]
 
-# Processus parallèles (torch reste à un thread dans chaque processus : chaque run
-# fixe ses propres seeds, donc le résultat ne dépend pas du nombre de processus).
+# Parallel processes (torch stays on one thread in each process: every run sets
+# its own seeds, so the result does not depend on the number of processes).
 N_JOBS = int(os.environ.get("NN_JOBS", max(1, (os.cpu_count() or 2) - 2)))
 TIMINGS_PATH = RESULTS_DIR / "timings.csv"
-# gzip sans horodatage : deux exécutions écrivent les mêmes octets.
+# gzip without timestamp: two executions write the same bytes.
 GZIP = {"method": "gzip", "mtime": 0}
 
 
 def machine_info() -> dict[str, str]:
-    """Machine et versions, recopiées dans ``timings.csv`` (jamais dans les CSV
-    de résultats, qui doivent rester identiques d'une exécution à l'autre)."""
+    """Machine and versions, copied into ``timings.csv`` (never into the result
+    CSVs, which must stay identical from one execution to the next)."""
     import sklearn
     return {"machine": f"{platform.system()} {platform.machine()}",
             "python": platform.python_version(), "torch": torch.__version__,
@@ -102,9 +101,9 @@ def machine_info() -> dict[str, str]:
 
 
 def write_timings(exp: str, rows: list[dict[str, Any]]) -> None:
-    """Durées de fit de l'expérience ``exp`` dans ``timings.csv`` (remplace les
-    lignes précédentes de cette expérience). Fichier exclu des contrôles de
-    déterminisme : une durée change à chaque exécution."""
+    """Fit durations of experiment ``exp`` in ``timings.csv`` (replaces the
+    previous rows of this experiment). File excluded from the determinism
+    checks: a duration changes at every execution."""
     df = pd.DataFrame(rows)
     for k, v in machine_info().items():
         df[k] = v
@@ -116,19 +115,20 @@ def write_timings(exp: str, rows: list[dict[str, Any]]) -> None:
     df.to_csv(TIMINGS_PATH, index=False)
 
 def _diary_ref(exp: str) -> str:
-    """Renvoi vers la section correspondante du journal (reports/nn/diary.md).
+    """Pointer to the matching section of the diary (reports/nn/diary.md).
 
-    Les champs Hypothèse / Action / Conclusion sont rédigés dans le journal ;
-    le générateur ne les écrit donc plus « à rédiger » mais pointe vers lui.
+    The Hypothesis / Action / Conclusion fields are written in the diary; the
+    generator therefore no longer writes "to be written" but points to it.
     """
-    return f"rédigée dans le journal, [`diary.md`](diary.md), section {exp}."
+    return (f"written in the diary, [`diary.md`](diary.md), section {exp} "
+            f"(details in [`diary_appendix.md`](diary_appendix.md)).")
 
 
 # --------------------------------------------------------------------------- #
-# MLP tabulaire « nu » (sans embeddings) au format scikit-learn
+# "Plain" tabular MLP (no embeddings) in scikit-learn format
 # --------------------------------------------------------------------------- #
 class PlainNet(nn.Module):
-    """MLP dense : entrée one-hot standardisée -> couches ReLU -> logit."""
+    """Dense MLP: standardised one-hot input -> ReLU layers -> logit."""
 
     def __init__(self, n_in: int, hidden_layers: Iterable[int], dropout: float) -> None:
         super().__init__()
@@ -145,24 +145,23 @@ class PlainNet(nn.Module):
 
 
 class PlainMLPClassifier(ClassifierMixin, BaseEstimator):
-    """MLP tabulaire « nu » : pendant one-hot de ``EmbeddingMLPClassifier``.
+    """The "plain" tabular MLP: the one-hot counterpart of ``EmbeddingMLPClassifier``.
 
-    Même contrat scikit-learn (``fit`` / ``predict_proba[:, 1]``) et même
-    instrumentation (``history_`` par seed et par époque, mêmes colonnes). La
-    seule différence de fond avec l'estimateur déployé est la représentation des
-    catégories : ici une matrice dense déjà encodée en one-hot et standardisée.
+    Same scikit-learn contract (``fit`` / ``predict_proba[:, 1]``) and same
+    instrumentation (``history_`` per seed and per epoch, same columns). The only
+    substantive difference from the deployed estimator is how categories are
+    represented: here, a dense matrix already one-hot encoded and standardised.
 
-    - ``early_stopping`` : si ``True``, choisit l'époque sur la PR-AUC de la
-      validation (les ``validation_fraction`` dernières lignes du train dans
-      l'ordre de ``PolicyNumber``, qui n'est pas chronologique à l'intérieur
-      d'une année) et restaure les meilleurs poids. Si
-      ``False`` (MLP de départ E0), entraîne exactement ``max_epochs`` époques et
-      garde les poids finaux — on observe alors le surapprentissage dans
-      ``history_``.
-    - ``n_seeds`` réseaux moyennés (moyenne des logits).
+    - ``early_stopping``: if ``True``, picks the epoch on the validation PR-AUC
+      (the last ``validation_fraction`` rows of the training set in
+      ``PolicyNumber`` order, which is not chronological within a year) and
+      restores the best weights. If ``False`` (starter MLP, E0), trains for
+      exactly ``max_epochs`` epochs and keeps the final weights, so that
+      overfitting can be observed in ``history_``.
+    - ``n_seeds`` networks averaged (mean of the logits).
 
-    ``record_history`` ne fait que LIRE l'état du réseau ; il ne consomme aucun
-    tirage aléatoire.
+    ``record_history`` only READS the state of the network; it consumes no
+    random draw.
     """
 
     def __init__(self, hidden_layers: Iterable[int] = (64,), dropout: float = 0.0,
@@ -182,7 +181,7 @@ class PlainMLPClassifier(ClassifierMixin, BaseEstimator):
         self.early_stopping = early_stopping
         self.patience = patience
         self.validation_fraction = validation_fraction
-        self.min_epochs = min_epochs            # époques de chauffe avant arrêt précoce
+        self.min_epochs = min_epochs            # warm-up epochs before early stopping
         self.refit_full = refit_full
         self.n_seeds = n_seeds
         self.record_history = record_history
@@ -227,7 +226,7 @@ class PlainMLPClassifier(ClassifierMixin, BaseEstimator):
                     seed, epoch, batch_losses, grad_norms, val_logits, val[1], loss_fn, ap))
             if not self.early_stopping:
                 best_epoch = epoch
-            elif epoch >= self.min_epochs:       # chauffe : ni sélection ni patience avant
+            elif epoch >= self.min_epochs:       # warm-up: no selection, no patience before
                 if ap > best_ap:
                     best_ap, best_epoch, waited = ap, epoch, 0
                     best_state = {k: v.clone() for k, v in net.state_dict().items()}
@@ -254,7 +253,7 @@ class PlainMLPClassifier(ClassifierMixin, BaseEstimator):
         n_val = int(np.ceil(self.validation_fraction * len(Xm)))
         fit_part = slice(0, len(Xm) - n_val)
         val = (Xm[-n_val:], y[-n_val:])
-        assert val[1].sum() > 0, "aucune fraude dans la partie validation"
+        assert val[1].sum() > 0, "no fraud in the validation part"
         with ES.torch_single_thread():
             self.nets_, self.best_epochs_, self.history_ = [], [], []
             for i in range(self.n_seeds):
@@ -282,21 +281,21 @@ class PlainMLPClassifier(ClassifierMixin, BaseEstimator):
 
 
 # --------------------------------------------------------------------------- #
-# Données — garde-fou 1996
+# Data — 1996 safeguard
 # --------------------------------------------------------------------------- #
 def assert_no_1996(df: pd.DataFrame, cfg: dict[str, Any], where: str) -> None:
-    """Échoue si une ligne de 1996 entre dans une expérience."""
+    """Fails if a 1996 row enters an experiment."""
     year_col = cfg["split"]["year_col"]
     forbidden = set(cfg["split"]["test_years"])          # [1996]
     present = set(df[year_col].unique())
     leaked = forbidden.intersection(present)
-    assert not leaked, f"{where} : années interdites {sorted(leaked)} (1996 ne doit jamais entrer)"
-    assert int(df[year_col].max()) <= 1995, f"{where} : année max {int(df[year_col].max())} > 1995"
+    assert not leaked, f"{where}: forbidden years {sorted(leaked)} (1996 must never enter)"
+    assert int(df[year_col].max()) <= 1995, f"{where}: max year {int(df[year_col].max())} > 1995"
 
 
 def load_pseudo_split(cfg: dict[str, Any]) -> tuple[pd.DataFrame, pd.Series,
                                                     pd.DataFrame, pd.Series]:
-    """Split « pseudo » : apprentissage 1994, évaluation 1995. Jamais 1996."""
+    """The "pseudo" split: training on 1994, evaluation on 1995. Never 1996."""
     train, test = F.temporal_split(F.load_model_frame(), cfg, pseudo=True)
     assert_no_1996(train, cfg, "pseudo-train")
     assert_no_1996(test, cfg, "pseudo-eval")
@@ -306,7 +305,7 @@ def load_pseudo_split(cfg: dict[str, Any]) -> tuple[pd.DataFrame, pd.Series,
 
 
 def load_cv_frame(cfg: dict[str, Any]) -> tuple[pd.DataFrame, pd.Series]:
-    """Cadre de la CV ancrée (<= 1995) : on ne garde QUE le train (1994-95)."""
+    """Frame of the anchored CV (<= 1995): ONLY the training set (1994-95) is kept."""
     train, _ = F.temporal_split(F.load_model_frame(), cfg, pseudo=False)
     assert_no_1996(train, cfg, "cv-frame")
     return F.split_xy(train)
@@ -317,7 +316,7 @@ def load_cv_frame(cfg: dict[str, Any]) -> tuple[pd.DataFrame, pd.Series]:
 # --------------------------------------------------------------------------- #
 def plain_pipeline(columns: Iterable[str], cfg: dict[str, Any], params: dict[str, Any],
                    seed: int, record_history: bool = True) -> Pipeline:
-    """Étage A + one-hot standardisé + MLP nu (matrice dense)."""
+    """Stage A + standardised one-hot + plain MLP (dense matrix)."""
     prep = F.build_two_stage("onehot", columns, cfg, FEATURE_SET)
     clf = PlainMLPClassifier(random_state=seed, record_history=record_history, **params)
     return Pipeline([("prep", prep), ("clf", clf)])
@@ -326,9 +325,9 @@ def plain_pipeline(columns: Iterable[str], cfg: dict[str, Any], params: dict[str
 def embedding_pipeline(columns: Iterable[str], cfg: dict[str, Any], params: dict[str, Any],
                        seed: int, record_history: bool = True, min_epochs: int = 0,
                        early_stopping_metric: str = "pr_auc") -> Pipeline:
-    """Étage A natif + MLP à embeddings (l'estimateur déployé), paramétré.
+    """Native stage A + embedding MLP (the deployed estimator), parameterised.
 
-    ``min_epochs`` et ``early_stopping_metric`` servent au correctif E3b.
+    ``min_epochs`` and ``early_stopping_metric`` are used by the E3b fix.
     """
     prep = F.build_two_stage("native", columns, cfg, FEATURE_SET)
     clf = ES.EmbeddingMLPClassifier(random_state=seed, record_history=record_history,
@@ -338,7 +337,7 @@ def embedding_pipeline(columns: Iterable[str], cfg: dict[str, Any], params: dict
 
 
 def eval_metrics(pipe: Pipeline, X: pd.DataFrame, y: pd.Series) -> dict[str, float]:
-    """Métriques de ranking + calibration sur un jeu donné."""
+    """Ranking and calibration metrics on a given set."""
     proba = pipe.predict_proba(X)[:, 1]
     return {
         "pr_auc": float(average_precision_score(y, proba)),
@@ -349,20 +348,20 @@ def eval_metrics(pipe: Pipeline, X: pd.DataFrame, y: pd.Series) -> dict[str, flo
 
 
 # --------------------------------------------------------------------------- #
-# Définition des expériences (une seule chose change par expérience)
+# Experiment definitions (one thing changes per experiment)
 # --------------------------------------------------------------------------- #
-# MLP de départ (E0) : [64] ReLU, Adam, lr 1e-3, batch 256, pos_weight 1,
-# dropout 0, weight_decay 0, 100 époques FIXES (pas d'arrêt précoce), 1 réseau.
+# Starter MLP (E0): [64] ReLU, Adam, lr 1e-3, batch 256, pos_weight 1,
+# dropout 0, weight_decay 0, 100 FIXED epochs (no early stopping), 1 network.
 STARTER = dict(hidden_layers=[64], dropout=0.0, weight_decay=0.0, learning_rate=1e-3,
                batch_size=256, pos_weight=1.0, max_epochs=100, early_stopping=False,
                patience=15, validation_fraction=0.15, refit_full=False, n_seeds=1)
 
-# Config régularisée « raisonnable » (fin de E2), base de E3 et E4.
+# "Reasonable" regularized config (end of E2), basis of E3 and E4.
 REGULARIZED = {**STARTER, "early_stopping": True, "dropout": 0.3, "weight_decay": 1e-4}
 
 
 def _emb_params(base: dict[str, Any]) -> dict[str, Any]:
-    """Params d'un MLP à embeddings à partir d'une config MLP nu (sans ``early_stopping``)."""
+    """Params of an embedding MLP built from a plain-MLP config (without ``early_stopping``)."""
     emb = {k: v for k, v in base.items() if k != "early_stopping"}
     emb["max_embedding_dim"] = 8
     return emb
@@ -377,7 +376,12 @@ def smoke_overrides(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def experiment_arms(exp: str, ytr: pd.Series) -> list[dict[str, Any]]:
-    """Bras d'une expérience : nom, modèle, params, ce qui change, options E3b."""
+    """Arms of an experiment: name, model, params, what changes, E3b options.
+
+    The ``changed`` descriptions are stored verbatim in the ``changed`` column of
+    ``<E>_summary.csv`` (and in the MLflow tags). They are kept in their original
+    (French) wording so that a rerun writes byte-identical CSVs; the report
+    displays them in English through ``CHANGED_EN``."""
     ratio = M.neg_pos_ratio(ytr)
     sqrt_ratio = math.sqrt(ratio)
     if exp == "E0":
@@ -435,25 +439,25 @@ def experiment_arms(exp: str, ytr: pd.Series) -> list[dict[str, Any]]:
                  params={**REGULARIZED, "n_seeds": 5}, multi_seed=False,
                  changed="moyenne de 5 réseaux (un run, n_seeds=5)"),
         ]
-    raise ValueError(f"expérience inconnue : {exp}")
+    raise ValueError(f"unknown experiment: {exp}")
 
 
 # --------------------------------------------------------------------------- #
-# Exécution
+# Execution
 # --------------------------------------------------------------------------- #
 def arm_option(spec: dict[str, Any], key: str, default: Any) -> Any:
-    """Valeur EFFECTIVE d'un réglage d'arrêt précoce pour un bras.
+    """EFFECTIVE value of an early-stopping setting for an arm.
 
-    Le MLP nu reçoit ``min_epochs`` dans ``params`` ; le MLP à embeddings le reçoit
-    au niveau du bras (``spec``). Correctif de l'audit (constat H) : la synthèse
-    lisait seulement ``spec`` et écrivait 0 pour ``onehot_min10``, qui tournait
-    pourtant avec 10 époques de chauffe."""
+    The plain MLP receives ``min_epochs`` in ``params``; the embedding MLP
+    receives it at the arm level (``spec``). Audit fix (finding H): the summary
+    read only ``spec`` and wrote 0 for ``onehot_min10``, which nevertheless ran
+    with 10 warm-up epochs."""
     return spec.get(key, spec["params"].get(key, default))
 
 
 def fit_one_run(spec: dict[str, Any], cfg: dict[str, Any], frames: tuple, seed: int,
                 smoke: bool) -> dict[str, Any]:
-    """Un run (un random_state) : entraîne, note train et 1995, lit l'historique."""
+    """One run (one random_state): trains, scores training set and 1995, reads the history."""
     Xtr, ytr, Xte, yte = frames
     params = smoke_overrides(spec["params"]) if smoke else spec["params"]
     if spec["model"] == "plain":
@@ -482,10 +486,10 @@ def arm_seeds(spec: dict[str, Any], seeds: list[int]) -> list[int]:
 def run_arm(spec: dict[str, Any], cfg: dict[str, Any], frames: tuple,
             smoke: bool, seeds: list[int], runs: list[dict[str, Any]] | None = None
             ) -> dict[str, Any]:
-    """Un bras : plusieurs runs indépendants (seeds), agrégés en moyenne ± écart-type.
+    """One arm: several independent runs (seeds), aggregated as mean ± SD.
 
-    ``runs`` : runs déjà calculés (exécution parallèle de ``run_experiment``) ;
-    sinon on les calcule ici, en série."""
+    ``runs``: runs already computed (parallel execution in ``run_experiment``);
+    otherwise they are computed here, sequentially."""
     seeds = arm_seeds(spec, seeds)
     if runs is None:
         runs = [fit_one_run(spec, cfg, frames, seed, smoke) for seed in seeds]
@@ -524,7 +528,7 @@ def run_arm(spec: dict[str, Any], cfg: dict[str, Any], frames: tuple,
     summary["es_metric"] = arm_option(spec, "early_stopping_metric", "pr_auc")
     summary["hidden_layers"] = str(params.get("hidden_layers"))
     history_df = pd.concat(histories, ignore_index=True)
-    # proba moyenne par échantillon (sur les seeds) pour l'histogramme
+    # 1995 probabilities of all the runs pooled (concatenated, not averaged) for the histogram
     pooled = np.concatenate(probas)
     timings = [{"variant": spec["variant"], "seed": r["seed"], "fold": "",
                 "fit_seconds": round(r["fit_seconds"], 3)} for r in runs]
@@ -538,7 +542,7 @@ def run_experiment(exp: str, cfg: dict[str, Any], frames: tuple, smoke: bool,
     arms = experiment_arms(exp, frames[1])
     for spec in arms:
         spec["experiment"] = exp
-    # Tous les runs (bras x seed) de l'expérience en parallèle, par processus.
+    # All the runs (arm x seed) of the experiment in parallel, one process each.
     tasks = [(i, seed) for i, spec in enumerate(arms) for seed in arm_seeds(spec, seeds)]
     results = Parallel(n_jobs=N_JOBS)(
         delayed(fit_one_run)(arms[i], cfg, frames, seed, smoke) for i, seed in tasks)
@@ -564,7 +568,7 @@ def run_experiment(exp: str, cfg: dict[str, Any], frames: tuple, smoke: bool,
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     history_df.to_csv(RESULTS_DIR / f"{exp}_history.csv", index=False)
     summary_df.to_csv(RESULTS_DIR / f"{exp}_summary.csv", index=False)
-    # Traçabilité par seed (audit) : métriques et probabilités 1995 de chaque run.
+    # Per-seed traceability (audit): metrics and 1995 probabilities of every run.
     pd.concat(run_tables, ignore_index=True).to_csv(RESULTS_DIR / f"{exp}_runs.csv", index=False)
     pd.concat(pred_tables, ignore_index=True).to_csv(
         RESULTS_DIR / f"{exp}_predictions.csv.gz", index=False, compression=GZIP)
@@ -577,19 +581,19 @@ def run_experiment(exp: str, cfg: dict[str, Any], frames: tuple, smoke: bool,
 
 
 def _retained_epoch_by_seed(exp: str, history: pd.DataFrame) -> dict[tuple, int]:
-    """Époque retenue par (variant, seed), avec la MÊME règle qu'à l'entraînement :
-    argmax de la PR-AUC de validation (ou min de la loss si ``es_metric == 'loss'``)
-    après la chauffe ``min_epochs`` ; dernière époque si 100 fixes (sans arrêt).
-    Reproduit ``best_epoch_mean`` des CSV de synthèse (contrôlé par un test)."""
+    """Retained epoch per (variant, seed), with the SAME rule as in training:
+    argmax of the validation PR-AUC (or min of the loss if ``es_metric == 'loss'``)
+    after the ``min_epochs`` warm-up; last epoch if 100 fixed epochs (no stopping).
+    Reproduces ``best_epoch_mean`` of the summary CSVs (checked by a test)."""
     s = pd.read_csv(RESULTS_DIR / f"{exp}_summary.csv").set_index("variant")
     kept: dict[tuple, int] = {}
     for (variant, seed), g in history.groupby(["variant", "seed"], sort=False):
         g = g.sort_values("epoch")
-        if float(s.loc[variant, "best_epoch_mean"]) == 100.0:   # 100 époques fixes
+        if float(s.loc[variant, "best_epoch_mean"]) == 100.0:   # 100 fixed epochs
             kept[(variant, seed)] = int(g["epoch"].max())
             continue
         gg = g[g["epoch"] >= int(s.loc[variant, "min_epochs"])]
-        if gg.empty:          # chauffe plus longue que l'entraînement : poids finaux gardés
+        if gg.empty:          # warm-up longer than the training: final weights kept
             kept[(variant, seed)] = int(g["epoch"].max())
             continue
         idx =(gg["val_loss"].idxmin() if str(s.loc[variant, "es_metric"]) == "loss"
@@ -599,13 +603,13 @@ def _retained_epoch_by_seed(exp: str, history: pd.DataFrame) -> dict[tuple, int]
 
 
 def _plot_experiment_runs(exp: str, history: pd.DataFrame) -> None:
-    """E2/E3 — PR-AUC de validation par run, SANS biais de survie (fidèle au
-    notebook 05, section 3). Un sous-graphe par bras : une ligne fine par seed,
-    un point à l'époque retenue, et la moyenne des 5 runs où chaque run arrêté
-    tôt GARDE sa valeur à l'époque retenue jusqu'à la fin (report de la dernière
-    valeur, poids restaurés). La moyenne « des runs encore en cours » (le biais
-    de survie de l'ancienne figure) est tracée en tirets pour comparaison, et la
-    PR-AUC 1995 du tableau en pointillés."""
+    """E2/E3 — validation PR-AUC per run, WITHOUT survivorship bias (faithful to
+    notebook 05, section 3). One subplot per arm: a thin line per seed, a dot at
+    the retained epoch, and the mean of the 5 runs where every early-stopped run
+    KEEPS its value at the retained epoch until the end (last value carried
+    forward, weights restored). The mean "of the runs still training" (the
+    survivorship bias of the old figure) is drawn dashed for comparison, and the
+    1995 PR-AUC of the table dotted."""
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
     s = pd.read_csv(RESULTS_DIR / f"{exp}_summary.csv").set_index("variant")
     variants = list(dict.fromkeys(history["variant"]))
@@ -625,7 +629,7 @@ def _plot_experiment_runs(exp: str, history: pd.DataFrame) -> None:
             kv = float(g.loc[g["epoch"] == ke, "val_pr_auc"].iloc[0])
             ax.plot(ke, kv, "o", ms=5, color="#191919", mec="white", mew=1.2, zorder=4)
             serie = g.set_index("epoch")["val_pr_auc"].reindex(epochs)
-            carried.append(serie.fillna(kv))              # report après l'arrêt
+            carried.append(serie.fillna(kv))              # carried forward after stopping
         mean_cf = pd.concat(carried, axis=1).mean(axis=1)
         survivors = hv.groupby("epoch")["val_pr_auc"].mean()
         ax.plot(survivors.index, survivors, color="#f47230", lw=1.3, ls="--")
@@ -635,20 +639,20 @@ def _plot_experiment_runs(exp: str, history: pd.DataFrame) -> None:
     for ax in axes.flat[len(variants):]:
         ax.set_visible(False)
     for ax in axes[-1]:
-        ax.set_xlabel("époque")
+        ax.set_xlabel("epoch")
     for ax in axes[:, 0]:
         ax.set_ylabel("PR-AUC (val)")
     handles = [
-        Line2D([], [], color="#999999", lw=0.7, label="un run (seed)"),
+        Line2D([], [], color="#999999", lw=0.7, label="one run (seed)"),
         Line2D([], [], color="#191919", marker="o", ls="", mec="white",
-               label="époque retenue (poids restaurés)"),
-        Line2D([], [], color="#257de0", lw=2.2, label="moyenne des 5 runs, avec report"),
+               label="retained epoch (weights restored)"),
+        Line2D([], [], color="#257de0", lw=2.2, label="mean of the 5 runs, carried forward"),
         Line2D([], [], color="#f47230", lw=1.3, ls="--",
-               label="moyenne des runs encore en cours (biais de survie)"),
-        Line2D([], [], color="#191919", lw=1.0, ls=":", label="PR-AUC 1995 (tableau)"),
+               label="mean of the runs still training (survivorship bias)"),
+        Line2D([], [], color="#191919", lw=1.0, ls=":", label="1995 PR-AUC (table)"),
     ]
-    fig.suptitle(f"{exp} — PR-AUC de validation par run, redessinée depuis "
-                 f"{exp}_history.csv (sans biais de survie)", fontsize=10)
+    fig.suptitle(f"{exp} — validation PR-AUC per run, redrawn from "
+                 f"{exp}_history.csv (no survivorship bias)", fontsize=10)
     fig.legend(handles=handles, loc="lower center", ncol=3, frameon=False, fontsize=7.5)
     fig.tight_layout(rect=(0, 0.09, 1, 0.96))
     fig.savefig(FIGURES_DIR / f"{exp}.png", dpi=130)
@@ -656,10 +660,10 @@ def _plot_experiment_runs(exp: str, history: pd.DataFrame) -> None:
 
 
 def plot_experiment(exp: str, history: pd.DataFrame) -> None:
-    """Courbes d'apprentissage (moyenne sur les seeds) : perte et PR-AUC de validation.
+    """Learning curves (mean over seeds): loss and validation PR-AUC.
 
-    Pour E2 et E3 (bras à arrêt précoce), on redessine sans biais de survie :
-    cf. ``_plot_experiment_runs``."""
+    For E2 and E3 (arms with early stopping), the figure is redrawn without
+    survivorship bias: see ``_plot_experiment_runs``."""
     if exp in ("E2", "E3"):
         _plot_experiment_runs(exp, history)
         return
@@ -673,10 +677,10 @@ def plot_experiment(exp: str, history: pd.DataFrame) -> None:
         ax_loss.plot(sub.index, sub["train_loss"], color=color, lw=1.6, label=f"{v} — train")
         ax_loss.plot(sub.index, sub["val_loss"], color=color, lw=1.2, ls="--", label=f"{v} — val")
         ax_ap.plot(sub.index, sub["val_pr_auc"], color=color, lw=1.6, label=v)
-    ax_loss.set_title(f"{exp} — perte (train —, val --), moyenne des seeds")
-    ax_loss.set_xlabel("époque"); ax_loss.set_ylabel("BCE pondérée")
-    ax_ap.set_title(f"{exp} — PR-AUC de validation")
-    ax_ap.set_xlabel("époque"); ax_ap.set_ylabel("PR-AUC (val)")
+    ax_loss.set_title(f"{exp} — loss (train —, val --), mean over seeds")
+    ax_loss.set_xlabel("epoch"); ax_loss.set_ylabel("weighted BCE")
+    ax_ap.set_title(f"{exp} — validation PR-AUC")
+    ax_ap.set_xlabel("epoch"); ax_ap.set_ylabel("PR-AUC (val)")
     ax_ap.legend(fontsize=7, loc="best")
     fig.tight_layout()
     fig.savefig(FIGURES_DIR / f"{exp}.png", dpi=130)
@@ -685,7 +689,7 @@ def plot_experiment(exp: str, history: pd.DataFrame) -> None:
 
 def plot_score_histogram(exp: str, proba_by_variant: dict[str, np.ndarray],
                          yte: pd.Series) -> None:
-    """Histogramme des scores prédits sur 1995, par bras (prévalence en repère)."""
+    """Histogram of the predicted scores on 1995, per arm (prevalence as a marker)."""
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
     prevalence = float(np.mean(np.asarray(yte)))
     fig, ax = plt.subplots(figsize=(7.5, 4.2))
@@ -695,17 +699,46 @@ def plot_score_histogram(exp: str, proba_by_variant: dict[str, np.ndarray],
         ax.hist(p, bins=bins, histtype="step", lw=1.8, color=cmap(i % 10),
                 density=True, label=v)
     ax.axvline(prevalence, color="black", ls=":", lw=1.2,
-               label=f"prévalence 1995 = {prevalence:.3f}")
-    ax.set_title(f"{exp} — distribution des scores prédits sur 1995")
-    ax.set_xlabel("probabilité prédite"); ax.set_ylabel("densité")
+               label=f"1995 prevalence = {prevalence:.3f}")
+    ax.set_title(f"{exp} — distribution of the predicted scores on 1995")
+    ax.set_xlabel("predicted probability"); ax.set_ylabel("density")
     ax.legend(fontsize=8)
     fig.tight_layout()
     fig.savefig(FIGURES_DIR / f"{exp}_scores.png", dpi=130)
     plt.close(fig)
 
 
+def pooled_probas_from_predictions(preds: pd.DataFrame) -> tuple[dict[str, np.ndarray],
+                                                                  pd.Series]:
+    """Rebuilds the inputs of ``plot_score_histogram`` from ``<E>_predictions.csv.gz``.
+
+    Same inputs as in ``run_experiment``: per variant (in arm order), the 1995
+    probabilities of all its runs concatenated in run-seed order (``pooled_proba``
+    of ``run_arm``), and the 1995 labels of one run (identical for every run)."""
+    proba_by_variant = {
+        v: np.concatenate([g["proba"].to_numpy() for _, g in gv.groupby("run_seed", sort=False)])
+        for v, gv in preds.groupby("variant", sort=False)}
+    first = preds[(preds["variant"] == preds["variant"].iloc[0])
+                  & (preds["run_seed"] == preds["run_seed"].iloc[0])]
+    return proba_by_variant, first["y"]
+
+
+def regen_figures() -> None:
+    """Redraws every E0–E4 figure from the CSVs, without retraining any network:
+    ``<E>.png`` from ``<E>_history.csv`` (and ``<E>_summary.csv`` for E2/E3), and
+    ``E1_scores.png`` from ``E1_predictions.csv.gz``."""
+    for exp in ALL_EXPERIMENTS:
+        hist_path = RESULTS_DIR / f"{exp}_history.csv"
+        if hist_path.exists():
+            plot_experiment(exp, pd.read_csv(hist_path))
+    pred_path = RESULTS_DIR / "E1_predictions.csv.gz"
+    if pred_path.exists():
+        proba_by_variant, yte = pooled_probas_from_predictions(pd.read_csv(pred_path))
+        plot_score_histogram("E1", proba_by_variant, yte)
+
+
 def _log_mlflow(exp: str, summary_df: pd.DataFrame, smoke: bool) -> None:
-    """Journalise un run MLflow par bras (moyennes). Jamais bloquant."""
+    """Logs one MLflow run per arm (means). Never blocking."""
     try:
         import mlflow
         cfg = F.load_config(CONFIG_PATH)
@@ -723,7 +756,7 @@ def _log_mlflow(exp: str, summary_df: pd.DataFrame, smoke: bool) -> None:
                                      "train_pr_auc_mean", "test_brier_mean", "test_mean_proba_mean")
                                     if not math.isnan(float(row[k]))})
     except Exception as err:                             # noqa: BLE001
-        warnings.warn(f"MLflow non journalisé ({exp}) : {err}")
+        warnings.warn(f"MLflow not logged ({exp}): {err}")
 
 
 def _tracking_uri(cfg: dict[str, Any]) -> str:
@@ -735,7 +768,7 @@ def _tracking_uri(cfg: dict[str, Any]) -> str:
 
 
 # --------------------------------------------------------------------------- #
-# Confirmation finale : config retenue (v2) dans la CV ancrée (<= 1995)
+# Final confirmation: retained config (v2) in the anchored CV (<= 1995)
 # --------------------------------------------------------------------------- #
 def retained_mlp_params() -> dict[str, Any]:
     path = PROJECT_ROOT / "reports" / "v2" / "results" / "best_params.json"
@@ -744,7 +777,7 @@ def retained_mlp_params() -> dict[str, Any]:
 
 
 def run_final_confirmation(cfg: dict[str, Any], smoke: bool) -> pd.DataFrame:
-    """Config retenue, instrumentée, dans la CV ancrée restreinte à <= 1995."""
+    """Retained config, instrumented, in the anchored CV restricted to <= 1995."""
     X, y = load_cv_frame(cfg)
     params = retained_mlp_params()
     if smoke:
@@ -771,31 +804,58 @@ def run_final_confirmation(cfg: dict[str, Any], smoke: bool) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------- #
-# Rapport auto-généré (chiffres lus dans les CSV)
+# Auto-generated report (figures read from the CSVs)
 # --------------------------------------------------------------------------- #
 EXPERIMENT_TITLES = {
-    "E0": "E0 — MLP de départ (mise en évidence du surapprentissage)",
-    "E1": "E1 — Déséquilibre des classes (pos_weight)",
-    "E2": "E2 — Régularisation (arrêt précoce, dropout, weight decay)",
-    "E3": "E3 — Catégories : one-hot vs embeddings NAÏF vs embeddings CORRIGÉ",
-    "E4": "E4 — Variance des réseaux (1 réseau vs moyenne de 5)",
+    "E0": "E0 — Starter MLP (showing overfitting)",
+    "E1": "E1 — Class imbalance (pos_weight)",
+    "E2": "E2 — Regularization (early stopping, dropout, weight decay)",
+    "E3": "E3 — Categories: one-hot vs NAIVE embeddings vs FIXED embeddings",
+    "E4": "E4 — Network variance (1 network vs mean of 5)",
 }
 
 OBSERVATIONS = {
-    "E0": "MLP de départ, 100 époques fixes, suivi époque par époque (5 seeds). La "
-          "preuve du surapprentissage est le creux de la loss de validation suivi "
-          "de sa remontée pendant que la loss d'apprentissage continue de baisser.",
-    "E1": "À architecture et régularisation constantes, seul pos_weight change. On "
-          "lit l'effet sur la PR-AUC de 1995, mais aussi sur la calibration (Brier) "
-          "et la probabilité moyenne prédite (prévalence 1995 ≈ 5,8 %).",
-    "E2": "On part du MLP de départ et on ajoute une régularisation à la fois : "
-          "arrêt précoce, puis dropout 0.3, puis weight_decay 1e-4.",
-    "E3": "Problème détecté sur le réseau à embeddings NAÏF (arrêt précoce sur la "
-          "PR-AUC de validation) ; deux correctifs testés : 10 époques de chauffe "
-          "avant arrêt, et arrêt précoce sur la loss de validation.",
-    "E4": "Même configuration régularisée ; on compare la distribution d'un seul "
-          "réseau (5 seeds) à la moyenne de 5 réseaux (un run).",
+    "E0": "Starter MLP, 100 fixed epochs, tracked epoch by epoch (5 seeds). The "
+          "evidence of overfitting is the dip in the validation loss followed by "
+          "its rise while the training loss keeps decreasing.",
+    "E1": "With architecture and regularization held constant, only pos_weight "
+          "changes. The effect is read on the 1995 PR-AUC, but also on calibration "
+          "(Brier) and on the mean predicted probability (1995 prevalence ≈ 5.8%).",
+    "E2": "Starting from the starter MLP, one regularizer is added at a time: "
+          "early stopping, then dropout 0.3, then weight_decay 1e-4.",
+    "E3": "Problem detected in the NAIVE embedding network (early stopping on the "
+          "validation PR-AUC); two fixes tested: 10 warm-up epochs before stopping "
+          "is allowed, and early stopping on the validation loss.",
+    "E4": "Same regularized configuration; the distribution of a single network "
+          "(5 seeds) is compared with the mean of 5 networks (one run).",
 }
+
+# English display of the ``changed`` column of ``<E>_summary.csv``, whose stored
+# values keep the wording written by ``experiment_arms`` (CSV values, unchanged).
+CHANGED_EN = {
+    "MLP de départ (aucune régularisation, 100 époques fixes)":
+        "starter MLP (no regularization, 100 fixed epochs)",
+    "pos_weight = 1 (référence)": "pos_weight = 1 (reference)",
+    "MLP de départ (référence E0, SANS arrêt précoce)":
+        "starter MLP (E0 reference, NO early stopping)",
+    "arrêt précoce (patience 15) ajouté au MLP de départ":
+        "early stopping (patience 15) added to the starter MLP",
+    "dropout 0.3 ajouté": "dropout 0.3 added",
+    "weight_decay 1e-4 ajouté": "weight_decay 1e-4 added",
+    "one-hot + arrêt précoce PR-AUC (config E2)": "one-hot + PR-AUC early stopping (E2 config)",
+    "correctif : one-hot + 10 époques de chauffe": "fix: one-hot + 10 warm-up epochs",
+    "embeddings + arrêt précoce PR-AUC (naïf)": "embeddings + PR-AUC early stopping (naive)",
+    "correctif : embeddings + 10 époques de chauffe": "fix: embeddings + 10 warm-up epochs",
+    "correctif : embeddings + arrêt précoce sur la loss de validation":
+        "fix: embeddings + early stopping on the validation loss",
+    "1 réseau (distribution sur les seeds)": "1 network (distribution over the seeds)",
+    "moyenne de 5 réseaux (un run, n_seeds=5)": "mean of 5 networks (one run, n_seeds=5)",
+}
+
+
+def _changed_en(text: str) -> str:
+    """English display of a ``changed`` value (unknown values are shown as stored)."""
+    return CHANGED_EN.get(text, text)
 
 
 def _fmt(x: Any) -> str:
@@ -807,21 +867,21 @@ def _fmt(x: Any) -> str:
 
 
 def _pm(mean: float, std: float) -> str:
-    """'moyenne ± écart-type' (ou juste la moyenne si un seul run)."""
+    """'mean ± SD' (or just the mean if there is a single run)."""
     if math.isnan(std):
         return f"{mean:.4f}"
     return f"{mean:.4f} ± {std:.4f}"
 
 
 def _result_table(df: pd.DataFrame) -> str:
-    cols = ["variant", "changed", "PR-AUC(1995)", "ROC-AUC(1995)", "Brier", "proba moy.",
+    cols = ["variant", "changed", "PR-AUC(1995)", "ROC-AUC(1995)", "Brier", "mean proba",
             "PR-AUC(train)", "best_epoch", "n_runs"]
     head = "| " + " | ".join(cols) + " |"
     sep = "| " + " | ".join("---" for _ in cols) + " |"
     lines = [head, sep]
     for _, r in df.iterrows():
         lines.append("| " + " | ".join([
-            str(r["variant"]), str(r["changed"]),
+            str(r["variant"]), _changed_en(str(r["changed"])),
             _pm(r["test_pr_auc_mean"], r["test_pr_auc_std"]),
             _pm(r["test_roc_auc_mean"], r["test_roc_auc_std"]),
             _pm(r["test_brier_mean"], r["test_brier_std"]),
@@ -831,15 +891,15 @@ def _result_table(df: pd.DataFrame) -> str:
     return "\n".join(lines)
 
 
-# Bras de référence du verdict, par expérience (comparaison à correctif égal pour E3).
-# E4 est absent : une valeur unique (moyenne de 5 réseaux) ne se compare pas à une
-# dispersion, donc pas de verdict de bruit.
+# Reference arm of the verdict, per experiment (comparison at equal fix for E3).
+# E4 is absent: a single value (mean of 5 networks) cannot be compared with a
+# spread, hence no noise verdict.
 VERDICT_REFERENCE = {"E1": "pos_weight=1", "E2": "starter", "E3": "onehot_min10"}
 
 
 def _diff_se(row: pd.Series, ref: pd.Series) -> float:
-    """Erreur-type de la différence de deux moyennes indépendantes :
-    ``ES = sqrt(σa²/na + σb²/nb)``, lue des colonnes ``test_pr_auc_std`` / ``n_runs``."""
+    """Standard error of the difference of two independent means:
+    ``SE = sqrt(σa²/na + σb²/nb)``, read from the ``test_pr_auc_std`` / ``n_runs`` columns."""
     def var(r: pd.Series) -> float:
         std = float(r["test_pr_auc_std"])
         return 0.0 if math.isnan(std) else std ** 2 / float(r["n_runs"])
@@ -847,33 +907,57 @@ def _diff_se(row: pd.Series, ref: pd.Series) -> float:
 
 
 def _noise_verdict(exp: str, df: pd.DataFrame) -> str:
-    """Compare chaque bras à la référence de l'expérience. Un écart n'est un *effet*
-    que si ``|Δ|`` dépasse 2 erreurs-types de la différence ``ES`` ; on affiche le
-    nombre d'ET. Pas de verdict pour E4 (valeur unique face à une dispersion)."""
+    """Compares each arm with the reference of the experiment. A gap is an *effect*
+    only if ``|Δ|`` exceeds 2 standard errors of the difference (``SE``); the number
+    of SE is shown. No verdict for E4 (a single value against a spread)."""
     if exp == "E4" or exp not in VERDICT_REFERENCE or len(df) < 2:
         return ""
     ref_variant = VERDICT_REFERENCE[exp]
     ref_rows = df[df["variant"] == ref_variant]
     ref = ref_rows.iloc[0] if not ref_rows.empty else df.iloc[0]
     ref_mean, ref_std = ref["test_pr_auc_mean"], ref["test_pr_auc_std"]
-    out = [f"**Lecture (auto).** Référence : *{ref['variant']}* "
-           f"(PR-AUC {_pm(ref_mean, ref_std)}). Erreur-type de la différence de deux "
-           f"moyennes : `ES = sqrt(σa²/na + σb²/nb)`. On parle d'*effet* si "
-           f"|Δ| ≥ 2 ET, sinon l'écart est *non distinguable du bruit*."]
+    out = [f"**Reading (auto).** Reference: *{ref['variant']}* "
+           f"(PR-AUC {_pm(ref_mean, ref_std)}). Standard error of the difference of two "
+           f"means: `SE = sqrt(σa²/na + σb²/nb)`. A gap is called an *effect* if "
+           f"|Δ| ≥ 2 SE; otherwise it is *indistinguishable from noise*."]
     for _, r in df.iterrows():
         if r["variant"] == ref["variant"]:
             continue
         diff = r["test_pr_auc_mean"] - ref_mean
         se = _diff_se(r, ref)
         n_se = abs(diff) / se if se > 0 else float("inf")
-        verdict = "effet" if abs(diff) >= 2 * se else "non distinguable du bruit"
-        out.append(f"- *{r['variant']}* : Δ PR-AUC = {diff:+.4f} "
-                   f"(ES {se:.4f}, soit {n_se:.1f} ET) → **{verdict}**.")
+        verdict = "effect" if abs(diff) >= 2 * se else "indistinguishable from noise"
+        line = (f"- *{r['variant']}*: Δ PR-AUC = {diff:+.4f} "
+                f"(SE {se:.4f}, i.e. {n_se:.1f} SE) → **{verdict}**.")
+        if verdict == "effect":
+            line += _bootstrap_note(exp, r["variant"], ref["variant"])
+        out.append(line)
     return "\n".join(out)
 
 
+def _bootstrap_note(exp: str, variant: str, ref_variant: str) -> str:
+    """For a gap flagged as an *effect* (seed noise only), the seeds + claims CI
+    read from ``bootstrap_D.csv`` (claims of 1995 resampled too), if computed."""
+    path = RESULTS_DIR / "bootstrap_D.csv"
+    if not path.exists():
+        return ""
+    b = pd.read_csv(path)
+    row = b[(b["experiment"] == exp) & (b["arm_a"] == variant) & (b["arm_b"] == ref_variant)]
+    sign = 1.0
+    if row.empty:
+        row = b[(b["experiment"] == exp) & (b["arm_a"] == ref_variant) & (b["arm_b"] == variant)]
+        sign = -1.0
+    if row.empty:
+        return ""
+    r = row.iloc[0]
+    lo, hi = sorted((sign * r["ci_seeds_claims_low"], sign * r["ci_seeds_claims_high"]))
+    solid = "solid gain" if bool(r["solid_gain"]) else "not a solid gain: the CI contains 0"
+    return (f" Seeds + claims 95% CI (`bootstrap_D.csv`): [{lo:+.4f}, {hi:+.4f}] → "
+            f"**{solid}**.")
+
+
 def _e0_overfit_block() -> str:
-    """Preuve du surapprentissage E0 : loss val minimale vs époque finale (moyenne seeds)."""
+    """E0 evidence of overfitting: minimum validation loss vs final epoch (mean over seeds)."""
     path = RESULTS_DIR / "E0_history.csv"
     if not path.exists():
         return ""
@@ -895,33 +979,33 @@ def _e0_overfit_block() -> str:
         })
     d = pd.DataFrame(rows).mean()
     return (
-        "**Preuve du surapprentissage** (moyenne sur les seeds, source "
-        "`reports/nn/results/E0_history.csv`) :\n\n"
-        f"- loss de validation minimale à l'époque **{d['epoch_val_min']:.0f}** "
-        f"(train {d['train_loss@min']:.4f}, val {d['val_loss@min']:.4f}) ;\n"
-        f"- à l'époque 100 : train {d['train_loss@100']:.4f}, val {d['val_loss@100']:.4f} ;\n"
-        f"- la loss d'apprentissage continue de baisser tandis que la loss de "
-        f"validation REMONTE de **{d['val_loss_rise']:+.4f}** depuis son creux ;\n"
-        f"- écart train/validation à l'époque 100 : **{d['train_val_gap@100']:+.4f}**.\n"
+        "**Evidence of overfitting** (mean over the seeds, source "
+        "`reports/nn/results/E0_history.csv`):\n\n"
+        f"- minimum validation loss at epoch **{d['epoch_val_min']:.0f}** "
+        f"(train {d['train_loss@min']:.4f}, val {d['val_loss@min']:.4f});\n"
+        f"- at epoch 100: train {d['train_loss@100']:.4f}, val {d['val_loss@100']:.4f};\n"
+        f"- the training loss keeps decreasing while the validation loss RISES by "
+        f"**{d['val_loss_rise']:+.4f}** from its minimum;\n"
+        f"- train/validation gap at epoch 100: **{d['train_val_gap@100']:+.4f}**.\n"
     )
 
 
 def generate_report(experiments: list[str]) -> None:
     parts = [
-        "# Extension Neural Networks — résultats des expériences\n",
-        "> Fichier **auto-généré** par `src/nn_experiments.py`. Chaque chiffre vient "
-        "d'un CSV de `reports/nn/results/`. Aucune ligne de 1996 n'entre dans une "
-        "expérience (split pseudo 1994→1995 ; confirmation finale en CV ancrée ≤ 1995).\n",
-        "> Protocole : chaque bras de E0 à E3 est évalué sur **5 runs indépendants** "
-        "(seeds 0–4, un réseau par run), rapporté en **moyenne ± écart-type**. Un écart "
-        "entre deux bras n'est un **effet** que si **|Δ| ≥ 2 erreurs-types** de la "
-        "différence `ES = sqrt(σa²/na + σb²/nb)` ; sinon il est **non distinguable du "
-        "bruit**. E4 compare la distribution d'un réseau à la moyenne de 5 réseaux "
-        "(valeur unique, donc sans verdict de bruit).\n",
-        "> Champs **Hypothèse / Action / Conclusion** : rédigés dans le journal "
-        "[`diary.md`](diary.md), qui ajoute le critère de bruit `ES = sqrt(σa²/5 + σb²/5)`. "
-        "**Observation / Résultat / Lecture** : remplis automatiquement. "
-        "Métrique principale : PR-AUC sur 1995. Figures : `reports/nn/figures/`.\n",
+        "# Neural Networks extension — experiment results\n",
+        "> **Auto-generated** file, written by `src/nn_experiments.py`. Every number "
+        "comes from a CSV in `reports/nn/results/`. No 1996 row enters any "
+        "experiment (pseudo split 1994→1995; final confirmation in anchored CV ≤ 1995).\n",
+        "> Protocol: each arm of E0 to E3 is evaluated on **5 independent runs** "
+        "(seeds 0–4, one network per run), reported as **mean ± standard deviation "
+        "(SD)**. A gap between two arms is an **effect** only if **|Δ| ≥ 2 standard "
+        "errors** of the difference, `SE = sqrt(σa²/na + σb²/nb)`; otherwise it is "
+        "**indistinguishable from noise**. E4 compares the distribution of one network "
+        "with the mean of 5 networks (a single value, hence no noise verdict).\n",
+        "> **Hypothesis / Action / Conclusion** fields: written in the diary "
+        "[`diary.md`](diary.md), which adds the noise criterion `SE = sqrt(σa²/5 + σb²/5)`. "
+        "**Observation / Result / Reading**: filled in automatically. "
+        "Main metric: PR-AUC on 1995. Figures: `reports/nn/figures/`.\n",
     ]
     for exp in experiments:
         summary_path = RESULTS_DIR / f"{exp}_summary.csv"
@@ -937,16 +1021,16 @@ def generate_report(experiments: list[str]) -> None:
         if exp == "E0":
             parts.append(_e0_overfit_block())
         if exp == "E1":
-            parts.append("Histogramme des scores : `figures/E1_scores.png`.\n")
+            parts.append("Score histogram: `figures/E1_scores.png`.\n")
             parts.append("![E1 scores](figures/E1_scores.png)\n")
         parts += [
-            f"**Hypothèse.** {_diary_ref(exp)}\n",
+            f"**Hypothesis.** {_diary_ref(exp)}\n",
             f"**Action.** {_diary_ref(exp)}\n",
-            f"**Résultat** (source : `reports/nn/results/{exp}_summary.csv`)\n",
+            f"**Result** (source: `reports/nn/results/{exp}_summary.csv`)\n",
             _result_table(df),
             "",
             _noise_verdict(exp, df),
-            f"\nMeilleur bras sur 1995 : **{best['variant']}** "
+            f"\nBest arm on 1995: **{best['variant']}** "
             f"(PR-AUC = {best['test_pr_auc_mean']:.4f}).\n",
             f"**Conclusion.** {_diary_ref(exp)}\n",
         ]
@@ -955,14 +1039,14 @@ def generate_report(experiments: list[str]) -> None:
             if not emb.empty:
                 e = emb.iloc[0]
                 parts.append(
-                    "\n**Vérification de l'effondrement (embeddings naïf).** Sur le "
-                    f"TRAIN : PR-AUC {e['train_pr_auc_mean']:.4f}, ROC-AUC "
-                    f"{e['train_roc_auc_mean']:.4f} ; sur 1995 : PR-AUC "
+                    "\n**Collapse check (naive embeddings).** On the TRAINING set: "
+                    f"PR-AUC {e['train_pr_auc_mean']:.4f}, ROC-AUC "
+                    f"{e['train_roc_auc_mean']:.4f}; on 1995: PR-AUC "
                     f"{e['test_pr_auc_mean']:.4f}, ROC-AUC {e['test_roc_auc_mean']:.4f}. "
-                    "Des performances faibles AUSSI sur le train (et non une ROC "
-                    "élevée au train mais basse en test) confirment un défaut "
-                    "d'apprentissage (arrêt sur un pic de bruit précoce), pas une "
-                    "inversion de labels ou de colonnes.\n")
+                    "Weak performance on the training set TOO (rather than a high "
+                    "training ROC with a low test ROC) points to a learning failure "
+                    "(stopping on an early noise peak), not to swapped labels or "
+                    "columns.\n")
     final_path = RESULTS_DIR / "final_summary.csv"
     if final_path.exists():
         fdf = pd.read_csv(final_path)
@@ -971,37 +1055,36 @@ def generate_report(experiments: list[str]) -> None:
         for _, r in fdf.iterrows():
             tbl.append("| " + " | ".join(_fmt(r[c]) for c in head) + " |")
         parts += [
-            "\n## Confirmation finale — config retenue (v2) en CV ancrée (≤ 1995)\n",
-            "Les hyperparamètres retenus du MLP en v2 "
-            "(`reports/v2/results/best_params.json`), instrumentés, tournent dans la "
-            "CV ancrée. L'instrumentation fonctionne donc dans le pipeline réel ; "
-            "`reports/nn/results/final_history.csv` contient l'historique par fold.\n",
+            "\n## Final confirmation — retained config (v2) in anchored CV (≤ 1995)\n",
+            "The MLP hyperparameters retained in v2 "
+            "(`reports/v2/results/best_params.json`), instrumented, run in the "
+            "anchored CV. The instrumentation therefore works in the real pipeline; "
+            "`reports/nn/results/final_history.csv` holds the per-fold history.\n",
             "\n".join(tbl),
-            f"\nPR-AUC moyenne sur les folds : **{fdf['val_pr_auc'].mean():.4f}** "
+            f"\nMean PR-AUC over the folds: **{fdf['val_pr_auc'].mean():.4f}** "
             f"(± {fdf['val_pr_auc'].std(ddof=1):.4f}).\n",
         ]
     parts += [
-        "\n## Limites\n",
-        "- **Sélection sur 1995.** Le correctif `min_epochs=10` a été choisi puis "
-        "évalué sur le même 1995 (split pseudo). Les chiffres de 1995 pour ce bras "
-        "sont donc une estimation **légèrement optimiste** ; une évaluation vraiment "
-        "indépendante demanderait un troisième jeu temporel (hors du périmètre, 1996 "
-        "restant interdit ici).\n",
-        "- **Aucun impact sur le déploiement.** Ces expériences ne modifient PAS la "
-        "configuration retenue en v2 (embeddings tunés, 5 seeds, PR-AUC CV ≈ 0.154 "
-        "à la seed 42, reproduite ci-dessus ; sa dispersion entre seeds est mesurée "
-        "par E7, `audit_results.md`). `min_epochs` / l'arrêt précoce robuste restent "
-        "une **piste d'amélioration** pour une v3, pas un changement du modèle "
-        "déployé.\n",
-        "- **Petite validation bruitée.** L'arrêt précoce s'appuie sur les 15 % "
-        "dernières lignes du train dans l'ordre de `PolicyNumber` (qui n'est pas "
-        "chronologique à l'intérieur d'une année : ces lignes couvrent les 12 mois "
-        "de 1994), peu de fraudes : d'où la forte variance entre seeds des bras à "
-        "arrêt précoce sans chauffe.\n",
+        "\n## Limitations\n",
+        "- **Selection on 1995.** The `min_epochs=10` fix was chosen and then "
+        "evaluated on the same 1995 data (pseudo split). The 1995 figures for this "
+        "arm are therefore a **slightly optimistic** estimate; a truly independent "
+        "evaluation would need a third time period (out of scope, since 1996 stays "
+        "off-limits here).\n",
+        "- **No impact on deployment.** These experiments do NOT change the "
+        "configuration retained in v2 (tuned embeddings, 5 seeds, CV PR-AUC ≈ 0.154 "
+        "at seed 42, reproduced above; its spread across seeds is measured by E7, "
+        "`audit_results.md`). `min_epochs` / robust early stopping remain a "
+        "**lead for a v3**, not a change to the deployed model.\n",
+        "- **Small, noisy validation set.** Early stopping relies on the last 15% "
+        "of the training rows in `PolicyNumber` order (which is not chronological "
+        "within a year: these rows span the 12 months of 1994), with few frauds: "
+        "hence the high seed-to-seed variance of the arms with early stopping and "
+        "no warm-up.\n",
     ]
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
     REPORT_PATH.write_text("\n".join(parts), encoding="utf-8")
-    print(f"Rapport régénéré : {REPORT_PATH.relative_to(PROJECT_ROOT)}")
+    print(f"Report regenerated: {REPORT_PATH.relative_to(PROJECT_ROOT)}")
 
 
 # --------------------------------------------------------------------------- #
@@ -1012,8 +1095,8 @@ SMOKE_DIR = PROJECT_ROOT / "build" / "nn_smoke"
 
 
 def use_smoke_outputs() -> None:
-    """``--smoke`` écrit dans ``build/nn_smoke`` (gitignoré) : une validation
-    rapide de la chaîne ne doit jamais écraser les résultats commités."""
+    """``--smoke`` writes into ``build/nn_smoke`` (git-ignored): a quick check of
+    the pipeline must never overwrite the committed results."""
     global RESULTS_DIR, FIGURES_DIR, REPORT_PATH, TIMINGS_PATH
     RESULTS_DIR = SMOKE_DIR / "results"
     FIGURES_DIR = SMOKE_DIR / "figures"
@@ -1022,11 +1105,11 @@ def use_smoke_outputs() -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Extension NN — expériences contrôlées.")
+    parser = argparse.ArgumentParser(description="NN extension — controlled experiments.")
     parser.add_argument("--exp", default="all", help="E0|E1|E2|E3|E4|final|all|regen")
-    parser.add_argument("--smoke", action="store_true", help="version rapide (CI)")
+    parser.add_argument("--smoke", action="store_true", help="quick version (CI)")
     parser.add_argument("--no-final", action="store_true",
-                        help="avec --exp all, ne pas lancer la confirmation finale")
+                        help="with --exp all, do not run the final confirmation")
     args = parser.parse_args()
 
     np.random.seed(eda.RANDOM_STATE)
@@ -1036,12 +1119,9 @@ def main() -> None:
         use_smoke_outputs()
 
     if args.exp == "regen":
-        # Régénère les figures E2/E3 (biais de survie corrigé) et le rapport
-        # À PARTIR DES CSV existants, sans réentraîner aucun réseau.
-        for exp in ("E2", "E3"):
-            hist_path = RESULTS_DIR / f"{exp}_history.csv"
-            if hist_path.exists():
-                plot_experiment(exp, pd.read_csv(hist_path))
+        # Redraws all the E0-E4 figures and the report FROM THE EXISTING CSVs,
+        # without retraining any network.
+        regen_figures()
         generate_report(ALL_EXPERIMENTS)
         return
 
@@ -1050,7 +1130,7 @@ def main() -> None:
         generate_report(ALL_EXPERIMENTS)
         return
 
-    seeds = SEEDS[:2] if args.smoke else SEEDS          # smoke : 2 seeds pour la CI
+    seeds = SEEDS[:2] if args.smoke else SEEDS          # smoke: 2 seeds for the CI
     experiments = ALL_EXPERIMENTS if args.exp == "all" else [args.exp]
     frames = load_pseudo_split(cfg)
     for exp in experiments:

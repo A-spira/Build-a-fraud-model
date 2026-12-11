@@ -24,7 +24,7 @@ CONFIG_B4 := configs/bloc4.yaml
         holdout-v2 report-v2 determinism-v2 night-v2 decision-v2 \
         rf-pipeline calibrate threshold diagnostic slices explain decision-bloc4 \
         determinism-bloc4 serve test-api nn-experiments nn-smoke nn-notebook \
-        nn-audit nn-e5 nn-e6 nn-e7 nn-bootstrap nn-audit-smoke nn-audit-determinism
+        nn-audit nn-e5 nn-e6 nn-e6-stats nn-e7 nn-bootstrap nn-audit-smoke nn-audit-determinism
 
 install:
 	$(PYTHON) -m venv $(VENV)
@@ -179,6 +179,10 @@ nn-bootstrap:
 nn-e6:
 	$(PY) src/nn_audit.py --exp E6
 
+# E6 rise at equal epoch, recomputed from E6_history.csv (no retraining).
+nn-e6-stats:
+	$(PY) src/nn_audit.py --exp E6stats
+
 nn-audit: nn-e5 nn-e6 nn-e7 nn-bootstrap
 
 nn-audit-smoke:
@@ -190,7 +194,8 @@ NN_RES   := reports/nn/results
 NN_RUN1  := build/nn/run1
 NN_FILES := E5_runs.csv E5_summary.csv E5_factorial.csv E5_predictions.csv.gz \
             E6_runs.csv E6_summary.csv E6_history.csv E6_predictions.csv.gz \
-            E7_runs.csv E7_selection.csv E7_predictions.csv.gz bootstrap_D.csv
+            E7_runs.csv E7_selection.csv E7_predictions.csv.gz bootstrap_D.csv \
+            bootstrap_E5.csv
 nn-audit-determinism:
 	mkdir -p $(NN_RUN1)
 	for f in $(NN_FILES); do cp -f $(NN_RES)/$$f $(NN_RUN1)/$$f || exit 1; done

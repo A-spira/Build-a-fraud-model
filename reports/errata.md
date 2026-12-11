@@ -1,132 +1,221 @@
-# Errata — corrections portant sur des fichiers gelés
+# Errata — corrections to frozen files
 
-> **10/12/2026.** Les fichiers gelés (`configs/bloc2*.yaml`, `configs/bloc4.yaml`,
+> **2026-12-10.** The frozen files (`configs/bloc2*.yaml`, `configs/bloc4.yaml`,
 > `reports/bloc2_decisions.md`, `reports/bloc2_v2_decisions.md`,
 > `reports/bloc4_decisions.md`, `reports/v2/`, `reports/results/`,
-> `reports/predictions/`) ne sont **pas modifiés** : ils documentent ce qui a été
-> décidé, et quand. Les erreurs qu'ils contiennent sont corrigées ici. Ces
-> corrections viennent d'un audit indépendant de l'extension « Neural Networks »
-> (bloc 5), vérifié par nous. Les chiffres viennent de CSV produits par le code
-> (sources citées). Aucune correction ne change un modèle retenu : voir
-> « Pourquoi on ne resélectionne pas ».
+> `reports/predictions/`) are **not modified**: they document what was
+> decided, and when. The errors they contain are corrected here. These
+> corrections come from an independent audit of the "Neural Networks" extension
+> (block 5), checked by us. The numbers come from CSV files produced by the code
+> (sources cited). No correction changes a retained model: see
+> "Why we do not reselect".
+>
+> **2026-12-10, second audit.** A second pass of the same audit found three
+> further errors, this time in the documents of the Neural Networks extension
+> (pre-registration, diary, oral notes, READMEs). They are listed in the last
+> section, "Second audit (2026-12-10)". The wrong statements stay visible where
+> they were written (pre-registration addenda, "Revision" notes); this file
+> records what was wrong and what replaces it.
 
-## C — `PolicyNumber` suit les années, pas les mois
+## C — `PolicyNumber` follows the years, not the months
 
-**Ce qui était écrit.** `PolicyNumber` était présenté comme un axe temporel. En
-particulier :
-- `reports/bloc2_v2_decisions.md` (ligne `mlp` du §4) : l'arrêt précoce du MLP
-  utilise « les 15 % de lignes **les plus récentes** du train du fold » ;
-- le §2 du même document découpe 1995 en « 4 blocs contigus » (vrai), lus
-  ensuite comme des folds successifs dans le temps (faux à l'intérieur de 1995) ;
-- `reports/eda_findings.md` : « ID + proxy temporel ».
+**What was written.** `PolicyNumber` was presented as a time axis. In
+particular:
+- `reports/bloc2_v2_decisions.md` (`mlp` row of §4): early stopping of the MLP
+  uses « les 15 % de lignes **les plus récentes** du train du fold » (the 15 %
+  **most recent** rows of the fold's training set);
+- §2 of the same document splits 1995 into « 4 blocs contigus » (4 contiguous
+  blocks; true), later read as folds that follow each other in time (false
+  within 1995);
+- `reports/eda_findings.md`: « ID + proxy temporel » (ID + time proxy).
 
-**Ce qui est vrai.** `PolicyNumber` est croissant **par année**. Les lignes de
-1994 précèdent celles de 1995, qui précèdent celles de 1996. **À l'intérieur
-d'une année, l'ordre n'est pas chronologique.** Vérification sur les données ≤
-1995 (`data/raw/carclaims.csv`, colonne `Month`) :
+**What is true.** `PolicyNumber` increases **by year**. The rows of 1994 come
+before those of 1995, which come before those of 1996. **Within a year, the
+order is not chronological.** Check on the data ≤ 1995
+(`data/raw/carclaims.csv`, column `Month`):
 
-| contrôle | 1994 | 1995 |
+| check | 1994 | 1995 |
 |---|---|---|
-| corrélation de Spearman mois / `PolicyNumber` | 0,083 | −0,093 |
-| mois couverts par les 15 % dernières lignes (validation interne du MLP) | 12 sur 12 | — |
-| mois couverts par chacun des 4 folds de la CV ancrée | — | 12 sur 12, pour chaque fold |
+| Spearman correlation month / `PolicyNumber` | 0.083 | −0.093 |
+| months covered by the last 15 % of rows (internal validation of the MLP) | 12 of 12 | — |
+| months covered by each of the 4 folds of the anchored CV | — | 12 of 12, for every fold |
 
-Si l'on triait 1995 vraiment par date (`Month`, `WeekOfMonth`), les quatre blocs
-compteraient 115, 26, 53 et 107 fraudes, contre 76, 72, 69 et 84 dans l'ordre de
-`PolicyNumber`. La prévalence varie donc fortement selon le mois. Des PR-AUC de
-folds à prévalence différente ne se comparent pas directement (le niveau du
-hasard de la PR-AUC est la prévalence du fold).
+If 1995 were sorted by actual date (`Month`, `WeekOfMonth`), the four blocks
+would hold 115, 26, 53 and 107 frauds, versus 76, 72, 69 and 84 in
+`PolicyNumber` order. The prevalence therefore varies strongly with the month.
+PR-AUCs of folds with different prevalences cannot be compared directly (the
+chance level of the PR-AUC is the prevalence of the fold).
 
-**Portée.**
-- **La coupure entre années reste temporelle.** Le holdout 1996 est bien
-  postérieur à 1994-95, et le split « pseudo » (1994 → 1995) aussi. Les
-  conclusions sur 1996 et sur le split pseudo ne changent pas.
-- **La CV ancrée n'est temporelle qu'entre 1994 et 1995.** Ses 4 folds de
-  validation sont 4 échantillons de 1995 qui couvrent chacun toute l'année. La
-  formule « le fold *j* apprend sur tout ce qui le précède » reste vraie dans
-  l'ordre de `PolicyNumber`, pas dans le calendrier. Une partie du train des
-  folds 2 à 4 (les blocs de 1995 qui précèdent) est donc **contemporaine** du
-  bloc de validation. Le risque de fuite temporelle est faible : aucune variable
-  n'agrège d'information sur d'autres sinistres, et chaque ligne est un sinistre
-  distinct. Mais la CV mesure en partie une performance « même période », plus
-  facile qu'une vraie prévision.
-- **La validation interne du réseau** (arrêt précoce) n'est pas la « fin
-  récente » du train : ce sont les 15 % dernières lignes dans l'ordre de
-  `PolicyNumber`, qui couvrent les 12 mois de la dernière année du train.
-- **L'évolution des PR-AUC d'un fold à l'autre** (par exemple 0,10 → 0,20 pour le
-  MLP) ne peut pas être lue comme un effet de « plus d'historique » seul : les
-  folds ne sont pas ordonnés dans le temps.
+**Scope.**
+- **The cut between years remains temporal.** The 1996 holdout does come after
+  1994-95, and so does the "pseudo" split (1994 → 1995). The conclusions on 1996
+  and on the pseudo split do not change.
+- **The anchored CV is temporal only between 1994 and 1995.** Its 4 validation
+  folds are 4 samples of 1995, each covering the whole year. The statement "fold
+  *j* learns on everything that precedes it" remains true in `PolicyNumber`
+  order, not on the calendar. Part of the training set of folds 2 to 4 (the
+  preceding blocks of 1995) is therefore **contemporaneous** with the validation
+  block. The risk of temporal leakage is low: no variable aggregates information
+  across claims, and each row is a distinct claim. But the CV partly measures a
+  "same period" performance, which is easier than a true forecast.
+- **The internal validation of the network** (early stopping) is not the
+  "recent end" of the training set: it is the last 15 % of rows in
+  `PolicyNumber` order, which cover the 12 months of the last training year.
+- **The change in PR-AUC from one fold to the next** (for example 0.10 → 0.20
+  for the MLP) cannot be read as an effect of "more history" alone: the folds
+  are not ordered in time.
 
-**Correction appliquée hors fichiers gelés.** Docstrings de `src/` (`estimators`,
-`nn_experiments`, `evaluate`, `bloc4`), textes du générateur de rapport, journal,
-notebook 05 et fiche d'oral : « dernières lignes dans l'ordre de
-`PolicyNumber`, qui n'est pas chronologique à l'intérieur d'une année ».
+**Correction applied outside the frozen files.** Docstrings in `src/`
+(`estimators`, `nn_experiments`, `evaluate`, `bloc4`), texts of the report
+generator, diary, notebook 05 and oral notes: "last rows in `PolicyNumber`
+order, which is not chronological within a year".
 
-**Non fait (délai).** Rejouer toutes les familles dans une CV en vrai ordre
-chronologique (prévu comme E7c dans `reports/nn/preregistration.md`, reporté).
+**Not done (deadline).** Replaying all families in a CV in true chronological
+order (planned as E7c in `reports/nn/preregistration.md`, postponed).
 
-## B — la règle du 1-SE hérite de la variance d'un seul run du MLP
+## B — the 1-SE rule inherits the variance of a single MLP run
 
-**Ce qui était écrit.** `reports/v2/model_comparison.md`, `reports/v2/decision_matrix.md`
-et `reports/v2/results/cv_selection.json` : le réseau (MLP) est « meilleur en
-CV » (PR-AUC 0,1537) ; la règle du 1-SE retient la Random Forest, le plus simple
-des modèles à moins d'une erreur-type du meilleur.
+**What was written.** `reports/v2/model_comparison.md`,
+`reports/v2/decision_matrix.md` and `reports/v2/results/cv_selection.json`: the
+network (MLP) is "best in CV" (PR-AUC 0.1537); the 1-SE rule retains the Random
+Forest, the simplest of the models within one standard error of the best.
 
-**Ce que montre E7** (`reports/nn/results/E7_selection.csv`, protocole
-pré-enregistré dans `reports/nn/preregistration.md`). Le MLP v2 est un ensemble
-de 5 réseaux dont le score dépend de la seed. Nous avons entraîné **10
-ensembles** v2 dans la même CV ancrée (seeds 42, 100… 900 ; la seed 42 rejoue
-exactement le run publié), puis repassé chacun dans `evaluate.select_on_cv`, avec
-les scores v2 inchangés des autres familles.
+**What E7 shows** (`reports/nn/results/E7_selection.csv`, protocol
+pre-registered in `reports/nn/preregistration.md`). The v2 MLP is an ensemble of
+5 networks whose score depends on the seed. We trained **10 v2 ensembles** in
+the same anchored CV (seeds 42, 100… 900; seed 42 exactly replays the published
+run), then passed each one through `evaluate.select_on_cv`, with the unchanged
+v2 scores of the other families.
 
-| | valeur |
+| | value |
 |---|---|
-| PR-AUC CV du MLP, 10 ensembles | moyenne 0,1469, écart-type 0,0052, de 0,1392 à 0,1550 |
-| run publié (seed 42) | 0,1537, 2e des 10 |
-| RF v2 (un seul run) | 0,1477 |
-| MLP 1er en CV | 4 ensembles sur 10 (sinon la RF est 1re) |
-| modèle retenu par la règle | régression logistique 6 fois, EBM 3 fois, **RF 1 fois** (seed 42) |
+| CV PR-AUC of the MLP, 10 ensembles | mean 0.1469, standard deviation 0.0052, from 0.1392 to 0.1550 |
+| published run (seed 42) | 0.1537, 2nd of the 10 |
+| RF v2 (a single run) | 0.1477 |
+| MLP first in CV | 4 ensembles out of 10 (otherwise the RF is first) |
+| model retained by the rule | logistic regression 6 times, EBM 3 times, **RF 1 time** (seed 42) |
 
-**Lecture.**
-- « Le MLP est le meilleur modèle en CV » est **vrai pour le run publié, pas en
-  général**. Un ensemble MLP typique (0,147) est au niveau de la RF (0,148).
-- La règle du 1-SE retient le plus simple des modèles proches du meilleur. Le
-  « meilleur » change avec la seed du MLP, donc le retenu aussi. Quand la RF
-  est 1re, la régression logistique est à moins d'une erreur-type d'elle et
-  elle est retenue. Quand le MLP est 1er, le retenu dépend du profil de ses
-  scores **par fold** (l'erreur-type est celle des différences appariées par
-  fold), pas seulement de sa moyenne. La seed 700 a une moyenne plus haute que
-  le run publié (0,1550 contre 0,1537) et fait pourtant retenir l'EBM. La RF
-  n'est retenue qu'avec le run publié.
-- La règle reste **valable** : elle a été appliquée telle que pré-enregistrée.
-  Mais son résultat dépend d'un tirage qu'elle ne voyait pas : elle comparait
-  des moyennes de folds à **un seul run** par famille. La variance des autres
-  familles (RF, EBM…) n'a pas été mesurée ici (cinq seeds par famille, prévu
-  mais reporté) ; leur classement pourrait bouger aussi.
+**Reading.**
+- "The MLP is the best model in CV" is **true for the published run, not in
+  general**. A typical MLP ensemble (0.147) is on par with the RF (0.148).
+- The 1-SE rule retains the simplest of the models close to the best. The
+  "best" changes with the seed of the MLP, so the retained model changes too.
+  When the RF is first, the logistic regression is within one standard error
+  of it and is retained. When the MLP is first, the retained model depends on
+  the profile of its scores **per fold** (the standard error is that of the
+  per-fold paired differences), not only on its mean. Seed 700 has a higher mean
+  than the published run (0.1550 versus 0.1537) and yet leads to the EBM being
+  retained. The RF is retained only with the published run.
+- The rule remains **valid**: it was applied as pre-registered. But its result
+  depends on a draw it could not see: it compared fold means of **a single
+  run** per family. The variance of the other families (RF, EBM…) was not
+  measured here (five seeds per family, planned but postponed); their ranking
+  could move too.
 
-**Portée.** Les écarts entre LR, EBM, RF et MLP en CV sont de l'ordre de la
-variance due aux seeds. Sur 1996 (relecture post-hoc de
-`reports/v2/results/holdout_differences.csv`, qui ne sert à aucun choix), la RF
-ne se distingue ni du MLP, ni de l'EBM, ni de la règle métier. Elle bat en
-revanche la régression logistique (PR-AUC +0,038, IC [+0,005 ; +0,074]). La
-LR, que la règle aurait retenue 6 fois sur 10, aurait donc fait moins bien
-sur 1996. Le choix de la RF
-se défend donc par la règle pré-enregistrée et par les critères du bloc 4
-(interprétabilité, coût, calibration), **pas** par une supériorité de
-performance démontrée.
+**Scope.** The gaps between LR, EBM, RF and MLP in CV are of the order of the
+variance due to the seeds. On 1996 (post-hoc reading of
+`reports/v2/results/holdout_differences.csv`, which is used for no choice), the
+RF is indistinguishable from the MLP, the EBM and the business rule. It does,
+however, beat the logistic regression (PR-AUC +0.038, CI [+0.005, +0.074]). The
+LR, which the rule would have retained 6 times out of 10, would therefore have
+done worse on 1996. The choice of the RF is thus defended by the pre-registered
+rule and by the criteria of block 4 (interpretability, cost, calibration),
+**not** by a demonstrated performance advantage.
 
-## Pourquoi on ne resélectionne pas
+## Why we do not reselect
 
-1. **La règle a été appliquée telle qu'écrite avant les calculs.** Changer de
-   modèle maintenant, après avoir lu 1996 (en v1, en v2 et au bloc 4), serait
-   une sélection a posteriori : exactement ce que le protocole interdit.
-2. **Aucune alternative n'est démontrablement meilleure.** E7 ne dit pas que
-   la LR ou l'EBM serait meilleure, seulement que le choix entre modèles
-   proches dépend du bruit. Sur 1996, les écarts entre la RF, le MLP et la règle
-   métier ne sont pas significatifs.
-3. **La bonne réponse est méthodologique, pour une v3** : fixer dès le
-   pré-enregistrement plusieurs seeds par famille (moyenne d'ensembles), et
-   évaluer sur un nouveau holdout, 1996 étant consommé.
+1. **The rule was applied as written before the computations.** Changing the
+   model now, after reading 1996 (in v1, in v2 and in block 4), would be an
+   after-the-fact selection: exactly what the protocol forbids.
+2. **No alternative is demonstrably better.** E7 does not say that the LR or
+   the EBM would be better, only that the choice between close models depends
+   on noise. On 1996, the gaps between the RF, the MLP and the business rule are
+   not significant.
+3. **The right answer is methodological, for a v3**: fix several seeds per
+   family (averaged ensembles) from the pre-registration onward, and evaluate
+   on a new holdout, 1996 having been used up.
 
-Le MLP comparé au ML classique (v2, seed 42) et la RF déployée restent donc
-**inchangés**.
+The MLP compared with classical ML (v2, seed 42) and the deployed RF therefore
+remain **unchanged**.
+
+## Second audit (2026-12-10)
+
+These three entries concern the documents of the Neural Networks extension, not
+the frozen files of blocks 2 and 4. None of them changes a retained model or
+the decision of E5 (v2 is kept).
+
+### D1 — the E5 and E7 seeds were not new
+
+**What was written.** The pre-registration (`reports/nn/preregistration.md`,
+sections *Honest status* and *E5*) and the diary (`reports/nn/diary.md`, audit
+section) stated that E5 and E7 used seeds different from those of the
+independent audit's pilots ("with other seeds"; "The other four seeds are
+new.").
+
+**What is true.** This is false. The audit's pilots (Linux) used the v2 MLP
+ensembles at seeds 42, 100, 200, 300, 400, 500, 600 and 700, and seeds 42, 100,
+200, 300 and 400 for the configuration recommended by the diary
+(`reco_journal`) and for v2 + warm-up + `pos_weight=1`
+(`v2+chauffe10+pos_weight1`).
+
+**Consequence.** For the shared arms and seeds, E5 and E7 are a
+**reproduction on another platform** (macOS instead of Linux), not an
+independent replication. What is actually new: seeds 800 and 900 in E7; the
+arms "warm-up only" (`v2+chauffe10`) and "`pos_weight=1` only"
+(`v2+pos_weight1`) in E5; the platform. The decision rule, written before our
+own numbers, is unaffected. Correction recorded as an addendum of
+`reports/nn/preregistration.md`; the original sentences stay visible there.
+
+### D2 — E6: the "last epoch / minimum" ratio compared trainings of different lengths
+
+**What was written.** Diary (E6 section and the revision note of the final
+confirmation), notebook 05, oral notes (question 8) and `README_LLM.md` (E6
+line): the validation loss "rises almost as much" with `pos_weight=1` (×4.6
+versus ×5.5 for v2, median of "validation loss at the last epoch / its
+minimum") and "persists" without `pos_weight`, so the rise was attributed
+mainly to capacity and learning rate rather than to `pos_weight≈15`.
+
+**What is wrong.** Early stopping ends each training at a different epoch, so
+this ratio compares trainings of different lengths. It cannot isolate a factor.
+
+**Revision.** New columns of `reports/nn/results/E6_summary.csv` (post-hoc,
+recomputed from `E6_history.csv` without retraining by `make nn-e6-stats`) give
+the rise **at equal epoch**: validation loss at epoch H divided by its minimum
+up to H, median per arm, with H = 17 (the shortest training among all
+networks), plus H = 10 and 15. At H = 17: v2 ×4.3; `pos_weight=1` ×2.4;
+learning rate 3e-4 ×1.1, 1e-3 ×1.8, 3e-3 ×3.5; layers [16] ×1.4, [64] ×2.1,
+[128, 64] ×3.0. Learning rate, capacity **and** `pos_weight` all contribute to
+the rise. The pre-registered hypothesis ("mainly `pos_weight≈15` and the high
+learning rate, not capacity") was partly right (`pos_weight`, learning rate)
+and partly wrong (capacity matters too). A one-factor-at-a-time design cannot
+split the effect between the factors.
+
+### D3 — E5: "7.5 SE" measured only the noise between ensembles
+
+**What was written.** E5: `pos_weight=1` costs −0.019 of CV PR-AUC versus v2,
+"7.5 SE" (and the recommended configuration −0.015, "5 SE").
+
+**What is incomplete.** These SE only measure the noise **between ensembles**:
+the 1995 claims of each fold are held fixed. This is the error that bootstrap D
+corrected for E1 and E3.
+
+**Revision.** Claims bootstrap for E5 (`reports/nn/results/bootstrap_E5.csv`,
+post-hoc, method fixed in a pre-registration addendum before running it): B =
+2000 draws, seed 2026; claims resampled within each fold, stratified by class,
+paired across arms; ensembles resampled. Seeds + claims 95 % CIs of the gap
+with v2:
+
+| arm | gap | 95 % CI, seeds + claims |
+|---|---|---|
+| `v2+pos_weight1` | −0.0187 | [−0.0335, −0.0069] |
+| `reco_journal` | −0.0146 | [−0.0295, −0.0017] |
+| `v2+chauffe10+pos_weight1` | −0.0172 | [−0.0317, −0.0052] |
+| `v2+chauffe10` | −0.0010 | [−0.0104, +0.0091] |
+
+The three gaps involving `pos_weight=1` are **robust to seed and claim noise,
+within this protocol**; the warm-up alone remains indistinguishable from noise.
+This is not a proof: v2 was tuned on these same folds, and the bootstrap does
+not correct that bias. Where notebook 05 previously said that no PR-AUC gap of
+the diary was demonstrated, the precise statement is: none of the three gaps
+tested (E1, E3) has a seeds + claims CI excluding 0 (bootstrap D); the E5 gaps
+above are treated separately by this claims bootstrap.
